@@ -1,0 +1,94 @@
+//! Four WS2815 strips, one RMT TX channel each. The whole stick shows a
+//! single color.
+
+use core::time::Duration;
+
+use esp_idf_svc::hal::delay::Ets;
+use esp_idf_svc::hal::gpio::AnyOutputPin;
+use esp_idf_svc::hal::rmt::config::{MemoryAccess, TransmitConfig, TxChannelConfig};
+use esp_idf_svc::hal::rmt::encoder::{BytesEncoder, BytesEncoderConfig};
+use esp_idf_svc::hal::rmt::{PinState, Symbol, TxChannelDriver};
+use esp_idf_svc::hal::units::Hertz;
+use esp_idf_svc::sys::EspError;
+use lsbp::Rgb;
+
+use crate::config::{PIXELS_PER_STRIP, STRIPS};
+
+/// 1 tick = 100 ns.
+const RESOLUTION: Hertz = Hertz(10_000_000);
+
+// WS2815 timing: T0H 220–380 ns, T0L 580–1600 ns, T1H 580–1600 ns,
+// T1L 220–420 ns, reset ≥ 280 µs.
+const T0H: Duration = Duration::from_nanos(300);
+const T0L: Duration = Duration::from_nanos(900);
+const T1H: Duration = Duration::from_nanos(900);
+const T1L: Duration = Duration::from_nanos(300);
+const RESET_US: u32 = 300;
+
+/// ESP32-S3 has 4 TX channels with 48-symbol memory blocks; a larger
+/// block would take a neighbour's memory and the 4th channel would fail.
+const MEMORY_BLOCK_SYMBOLS: usize = 48;
+
+struct Strip<'d> {
+    channel: TxChannelDriver<'d>,
+    encoder: BytesEncoder,
+}
+
+pub struct Leds<'d> {
+    strips: [Strip<'d>; STRIPS],
+    /// One strip's worth of GRB bytes.
+    frame: [u8; PIXELS_PER_STRIP * 3],
+}
+
+impl<'d> Leds<'d> {
+    pub fn new(pins: [AnyOutputPin<'d>; STRIPS]) -> Result<Self, EspError> {
+        let bit0 = Symbol::new_with(RESOLUTION, PinState::High, T0H, PinState::Low, T0L)?;
+        let bit1 = Symbol::new_with(RESOLUTION, PinState::High, T1H, PinState::Low, T1L)?;
+        let channel_config = TxChannelConfig {
+            resolution: RESOLUTION,
+            memory_access: MemoryAccess::Indirect {
+                memory_block_symbols: MEMORY_BLOCK_SYMBOLS,
+            },
+            transaction_queue_depth: 1,
+            ..Default::default()
+        };
+        let encoder_config = BytesEncoderConfig {
+            bit0,
+            bit1,
+            msb_first: true,
+            ..Default::default()
+        };
+
+        let mut strips = Vec::with_capacity(STRIPS);
+        for pin in pins {
+            strips.push(Strip {
+                channel: TxChannelDriver::new(pin, &channel_config)?,
+                encoder: BytesEncoder::with_config(&encoder_config)?,
+            });
+        }
+        let Ok(strips) = strips.try_into() else {
+            unreachable!("one strip per pin");
+        };
+
+        Ok(Self {
+            strips,
+            frame: [0; PIXELS_PER_STRIP * 3],
+        })
+    }
+
+    /// Paints every pixel with `color`. Blocks for ~10 ms.
+    pub fn show(&mut self, color: Rgb) -> Result<(), EspError> {
+        for pixel in self.frame.chunks_exact_mut(3) {
+            pixel.copy_from_slice(&[color.g, color.r, color.b]);
+        }
+        let transmit = TransmitConfig::default();
+        for strip in &mut self.strips {
+            strip
+                .channel
+                .send_and_wait(&mut strip.encoder, &self.frame, &transmit)?;
+        }
+        // Latch: the line must stay low before the next frame.
+        Ets::delay_us(RESET_US);
+        Ok(())
+    }
+}
