@@ -1,0 +1,164 @@
+{
+  "protocol": "LSBP",
+  "version": 1,
+  "spec": "docs/protocol_v1.md",
+  "format": {
+    "messages": "hex is an LSBP message (Manufacturer Specific Data value without Company ID). result is either {discard: too_short|bad_magic|bad_version|unknown_type} or {type, records}; records are raw, in transmission order, incomplete trailing record omitted. SET_ID new_id is not range-checked by the parser.",
+    "advertising": "hex is raw advertising data. message is the hex of the LSBP message found in it (first Manufacturer Specific Data with Company ID 0xFFFF), or null."
+  },
+  "messages": [
+    {
+      "name": "A.1 SET_COLOR: stick 42 -> red",
+      "hex": "4C 53 01 01 2A 00 FF 00 00",
+      "result": { "type": "SET_COLOR", "records": [{ "id": 42, "r": 255, "g": 0, "b": 0 }] }
+    },
+    {
+      "name": "A.2 SET_COLOR: all -> blue, then stick 7 -> green",
+      "hex": "4C 53 01 01 FF FF 00 00 FF 07 00 00 FF 00",
+      "result": {
+        "type": "SET_COLOR",
+        "records": [
+          { "id": 65535, "r": 0, "g": 0, "b": 255 },
+          { "id": 7, "r": 0, "g": 255, "b": 0 }
+        ]
+      }
+    },
+    {
+      "name": "A.3 SET_ID: AA:BB:CC:DD:EE:FF -> 7",
+      "hex": "4C 53 01 02 AA BB CC DD EE FF 07 00",
+      "result": { "type": "SET_ID", "records": [{ "mac": "AA:BB:CC:DD:EE:FF", "new_id": 7 }] }
+    },
+    {
+      "name": "A.4 PING: id 0x1234, meter, fw 1, color (0x10, 0x20, 0x30), battery unknown",
+      "hex": "4C 53 01 10 34 12 01 01 10 20 30 FF",
+      "result": {
+        "type": "PING",
+        "records": [{ "id": 4660, "model": 1, "fw": 1, "r": 16, "g": 32, "b": 48, "battery": 255 }]
+      }
+    },
+    {
+      "name": "A.5 bad magic",
+      "hex": "4C 54 01 01 2A 00 FF 00 00",
+      "result": { "discard": "bad_magic" }
+    },
+    {
+      "name": "A.5 bad version",
+      "hex": "4C 53 02 01 2A 00 FF 00 00",
+      "result": { "discard": "bad_version" }
+    },
+    {
+      "name": "A.5 unknown type",
+      "hex": "4C 53 01 7F 2A 00 FF 00 00",
+      "result": { "discard": "unknown_type" }
+    },
+    {
+      "name": "A.5 shorter than header",
+      "hex": "4C 53 01",
+      "result": { "discard": "too_short" }
+    },
+    {
+      "name": "A.6 incomplete trailing record is ignored",
+      "hex": "4C 53 01 01 2A 00 FF 00 00 07 00 00",
+      "result": { "type": "SET_COLOR", "records": [{ "id": 42, "r": 255, "g": 0, "b": 0 }] }
+    },
+    {
+      "name": "A.7 SET_ID with New ID 0xFFFF (parsed, rejected by the stick)",
+      "hex": "4C 53 01 02 AA BB CC DD EE FF FF FF",
+      "result": { "type": "SET_ID", "records": [{ "mac": "AA:BB:CC:DD:EE:FF", "new_id": 65535 }] }
+    },
+    {
+      "name": "empty message",
+      "hex": "",
+      "result": { "discard": "too_short" }
+    },
+    {
+      "name": "header only: SET_COLOR without records",
+      "hex": "4C 53 01 01",
+      "result": { "type": "SET_COLOR", "records": [] }
+    },
+    {
+      "name": "reserved type 0x00",
+      "hex": "4C 53 01 00 2A 00 FF 00 00",
+      "result": { "discard": "unknown_type" }
+    },
+    {
+      "name": "magic is checked before version",
+      "hex": "00 00 02 7F",
+      "result": { "discard": "bad_magic" }
+    },
+    {
+      "name": "SET_ID with two records",
+      "hex": "4C 53 01 02 AA BB CC DD EE FF 07 00 11 22 33 44 55 66 08 00",
+      "result": {
+        "type": "SET_ID",
+        "records": [
+          { "mac": "AA:BB:CC:DD:EE:FF", "new_id": 7 },
+          { "mac": "11:22:33:44:55:66", "new_id": 8 }
+        ]
+      }
+    },
+    {
+      "name": "legacy-sized SET_COLOR: 4 records",
+      "hex": "4C 53 01 01 01 00 01 02 03 02 00 04 05 06 03 00 07 08 09 04 00 0A 0B 0C",
+      "result": {
+        "type": "SET_COLOR",
+        "records": [
+          { "id": 1, "r": 1, "g": 2, "b": 3 },
+          { "id": 2, "r": 4, "g": 5, "b": 6 },
+          { "id": 3, "r": 7, "g": 8, "b": 9 },
+          { "id": 4, "r": 10, "g": 11, "b": 12 }
+        ]
+      }
+    },
+    {
+      "name": "PING with trailing bytes after the record",
+      "hex": "4C 53 01 10 34 12 02 01 00 00 00 50 AB",
+      "result": {
+        "type": "PING",
+        "records": [{ "id": 4660, "model": 2, "fw": 1, "r": 0, "g": 0, "b": 0, "battery": 80 }]
+      }
+    }
+  ],
+  "advertising": [
+    {
+      "name": "Manufacturer Specific Data only",
+      "hex": "0F FF FF FF 4C 53 01 02 AA BB CC DD EE FF 07 00",
+      "message": "4C 53 01 02 AA BB CC DD EE FF 07 00"
+    },
+    {
+      "name": "Flags before Manufacturer Specific Data",
+      "hex": "02 01 06 0C FF FF FF 4C 53 01 01 2A 00 FF 00 00",
+      "message": "4C 53 01 01 2A 00 FF 00 00"
+    },
+    {
+      "name": "PING as sent by the stick",
+      "hex": "0F FF FF FF 4C 53 01 10 34 12 02 01 10 20 30 FF",
+      "message": "4C 53 01 10 34 12 02 01 10 20 30 FF"
+    },
+    {
+      "name": "other Company ID is skipped",
+      "hex": "0C FF 4C 00 4C 53 01 01 2A 00 FF 00 00",
+      "message": null
+    },
+    {
+      "name": "other Company ID before ours is skipped",
+      "hex": "06 FF 4C 00 01 02 03 07 FF FF FF 4C 53 01 01",
+      "message": "4C 53 01 01"
+    },
+    {
+      "name": "Manufacturer Specific Data without Company ID",
+      "hex": "02 FF FF",
+      "message": null
+    },
+    {
+      "name": "AD length runs past the end",
+      "hex": "0D FF FF FF 4C 53 01 01",
+      "message": null
+    },
+    {
+      "name": "no advertising data",
+      "hex": "",
+      "message": null
+    }
+  ]
+}

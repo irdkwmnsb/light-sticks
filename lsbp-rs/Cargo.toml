@@ -1,0 +1,11 @@
+[package]
+name = "lsbp"
+version = "0.1.0"
+edition = "2021"
+description = "Light Sticks Broadcast Protocol (LSBP) v1: codec and stick-side logic"
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+serde_json = "1"
