@@ -36,7 +36,7 @@ struct Strip<'d> {
 
 pub struct Leds<'d> {
     strips: [Strip<'d>; STRIPS],
-    /// One strip's worth of GRB bytes.
+    /// One strip's worth of RGB bytes (checked on the stick's WS2815).
     frame: [u8; PIXELS_PER_STRIP * 3],
 }
 
@@ -76,17 +76,35 @@ impl<'d> Leds<'d> {
         })
     }
 
-    /// Paints every pixel with `color`. Blocks for ~10 ms.
+    /// Paints every pixel with `color`; the four strips are written in
+    /// parallel. Blocks for ~3 ms.
     pub fn show(&mut self, color: Rgb) -> Result<(), EspError> {
         for pixel in self.frame.chunks_exact_mut(3) {
-            pixel.copy_from_slice(&[color.g, color.r, color.b]);
+            pixel.copy_from_slice(&[color.r, color.g, color.b]);
         }
+        // `start_send` hands the C bytes encoder straight to the driver.
+        // `send_and_wait` would wrap it in esp-idf-hal's Rust encoder shim,
+        // which (0.47) panics in the RMT ISR on the combined state
+        // `COMPLETE | MEM_FULL` that the bytes encoder returns.
         let transmit = TransmitConfig::default();
+        let mut started = Ok(());
         for strip in &mut self.strips {
-            strip
-                .channel
-                .send_and_wait(&mut strip.encoder, &self.frame, &transmit)?;
+            // SAFETY: the encoder and `frame` stay in place and unmodified
+            // until every transmission is done: we wait for all of them
+            // below before returning, even on error.
+            started = unsafe {
+                strip
+                    .channel
+                    .start_send(&mut strip.encoder, &self.frame, &transmit)
+            };
+            if started.is_err() {
+                break;
+            }
         }
+        for strip in &mut self.strips {
+            strip.channel.wait_all_done(None)?;
+        }
+        started?;
         // Latch: the line must stay low before the next frame.
         Ets::delay_us(RESET_US);
         Ok(())

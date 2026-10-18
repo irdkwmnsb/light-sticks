@@ -37,3 +37,9 @@ pub const ID_WRITE_QUIET_MS: u64 = 2000;
 /// Strips are rewritten with the current color this often, to recover
 /// from glitches on the data line.
 pub const LED_REFRESH_MS: u64 = 1000;
+
+/// A new color fades in over this time, linearly in CIELAB.
+pub const FADE_MS: u64 = 100;
+
+/// Frame period during a fade. One frame takes ~3 ms on the strips.
+pub const FADE_FRAME_MS: u64 = 10;

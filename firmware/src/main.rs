@@ -11,15 +11,17 @@ use std::time::{Duration, Instant};
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use log::{error, info, warn};
+use lsbp::fade::Fade;
 use lsbp::stick::{random_id, IdPersistence, Stick};
 use lsbp::{is_assignable_id, Rgb, BATTERY_UNKNOWN};
 
 use crate::config::{
-    FW_VERSION, ID_WRITE_QUIET_MS, LED_REFRESH_MS, MODEL, POWER_BUDGET,
+    FADE_FRAME_MS, FADE_MS, FW_VERSION, ID_WRITE_QUIET_MS, LED_REFRESH_MS, MODEL, POWER_BUDGET,
 };
 
 const COMMAND_QUEUE: usize = 32;
 const LOOP_TICK: Duration = Duration::from_millis(100);
+const FADE_FRAME: Duration = Duration::from_millis(FADE_FRAME_MS);
 
 fn main() -> anyhow::Result<()> {
     esp_idf_svc::sys::link_patches();
@@ -60,12 +62,18 @@ fn main() -> anyhow::Result<()> {
     info!("stick {} ID {:#06x} model {MODEL} fw {FW_VERSION}", format_mac(&stick.mac), stick.id);
 
     let boot = Instant::now();
+    let now_ms = || boot.elapsed().as_millis() as u64;
     let mut persistence = IdPersistence::new(id, ID_WRITE_QUIET_MS);
+    // What the strips show (before the current limit). Lags behind
+    // `stick.color` while a fade runs; the ping always reports the target.
+    let mut shown = Rgb::BLACK;
+    let mut fade: Option<Fade> = None;
     let mut painted = Instant::now();
     let mut ping_stale = false;
 
     loop {
-        match commands.recv_timeout(LOOP_TICK) {
+        let tick = if fade.is_some() { FADE_FRAME } else { LOOP_TICK };
+        match commands.recv_timeout(tick) {
             Ok(message) => {
                 let Ok(message) = lsbp::parse(&message) else {
                     continue;
@@ -73,8 +81,12 @@ fn main() -> anyhow::Result<()> {
                 let changes = stick.handle(message);
                 if changes.color {
                     info!("color {:?}", stick.color);
-                    paint(&mut leds, stick.color);
-                    painted = Instant::now();
+                    let limited = POWER_BUDGET.limit(stick.color);
+                    if limited != stick.color {
+                        warn!("current limit: {:?} shown as {limited:?}", stick.color);
+                    }
+                    // Starts from what is lit now, also in the middle of a fade.
+                    fade = Some(Fade::new(shown, stick.color, now_ms(), FADE_MS));
                 }
                 if changes.id {
                     info!("ID {:#06x}", stick.id);
@@ -93,15 +105,25 @@ fn main() -> anyhow::Result<()> {
             }
         }
 
-        if let Some(id) = persistence.poll(stick.id, boot.elapsed().as_millis() as u64) {
+        if let Some(id) = persistence.poll(stick.id, now_ms()) {
             match store.save(id) {
                 Ok(()) => info!("ID {id:#06x} saved"),
                 Err(e) => error!("saving ID {id:#06x}: {e}"),
             }
         }
 
-        if painted.elapsed() >= Duration::from_millis(LED_REFRESH_MS) {
-            paint(&mut leds, stick.color);
+        let now = now_ms();
+        if let Some(current) = fade {
+            if painted.elapsed() >= FADE_FRAME || current.is_done(now) {
+                shown = current.color_at(now);
+                paint(&mut leds, shown);
+                painted = Instant::now();
+                if current.is_done(now) {
+                    fade = None;
+                }
+            }
+        } else if painted.elapsed() >= Duration::from_millis(LED_REFRESH_MS) {
+            paint(&mut leds, shown);
             painted = Instant::now();
         }
 
@@ -118,11 +140,7 @@ fn ping(stick: &Stick) -> lsbp::Ping {
 /// Shows `color` within the current limit. The stick state keeps the
 /// requested color: the ping reports what was asked for.
 fn paint(leds: &mut leds::Leds<'_>, color: Rgb) {
-    let output = POWER_BUDGET.limit(color);
-    if output != color {
-        warn!("current limit: {color:?} shown as {output:?}");
-    }
-    if let Err(e) = leds.show(output) {
+    if let Err(e) = leds.show(POWER_BUDGET.limit(color)) {
         error!("writing LEDs: {e}");
     }
 }

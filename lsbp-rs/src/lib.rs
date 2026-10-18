@@ -1,13 +1,14 @@
 //! Light Sticks Broadcast Protocol (LSBP), version 1.
 //!
 //! Codec for the messages defined in `docs/protocol_v1.md` plus the pure
-//! stick-side logic ([`stick`], [`power`]). No BLE, no allocation: the
+//! stick-side logic ([`stick`], [`power`], [`fade`]). No BLE, no allocation: the
 //! firmware feeds raw advertising data in and gets decisions out.
 
 #![cfg_attr(not(test), no_std)]
 
 use core::marker::PhantomData;
 
+pub mod fade;
 pub mod power;
 pub mod stick;
 
