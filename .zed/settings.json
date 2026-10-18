@@ -1,0 +1,22 @@
+// rust-analyzer checks the firmware with the same profile and environment
+// as `cargo build-half`, so both reuse one ESP-IDF build
+// (firmware/target/<chip>/release) instead of rebuilding it in turn.
+//
+// LIBCLANG_PATH must match ~/export-esp.sh: clang-sys tracks it, and any
+// difference rebuilds bindgen, esp-idf-sys and the whole ESP-IDF. Update it
+// after `espup update`.
+{
+  "lsp": {
+    "rust-analyzer": {
+      "initialization_options": {
+        "cargo": {
+          // "extraArgs": ["--release"],
+          "extraEnv": {
+            "LIBCLANG_PATH": "/Users/irdkwmnsb-mac/.rustup/toolchains/esp/xtensa-esp32-elf-clang/esp-21.1.3_20260408/esp-clang/lib"
+          }
+        },
+        // "check": { "extraArgs": ["--release"] }
+      }
+    }
+  }
+}
