@@ -155,7 +155,7 @@ class RemoteActions(
     val details: (Mac) -> Unit,
 )
 
-/** Sticks on top, the command palette below (side by side in landscape). Full screen, no app bar. */
+/** Sticks on top, the command palette below (side by side in landscape). No app bar. */
 @Composable
 fun RemoteContent(
     fleet: FleetState,
@@ -169,7 +169,7 @@ fun RemoteContent(
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                // System bars are hidden; keep clear of cutouts and the keyboard.
+                // Edge to edge: keep clear of the system bars, cutouts and the keyboard.
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
             val sticks = @Composable { m: Modifier -> StickPane(fleet, selection, locationOff, actions, m) }
