@@ -152,6 +152,11 @@ class FleetController(private val context: Context) {
         for (mac in macs) fleet.setColor(mac, color, now)
     }
 
+    /** A color per stick in one command, e.g. a preset; unknown MACs are skipped. */
+    fun setColors(colors: Map<Mac, Rgb>) = command { now ->
+        for ((mac, color) in colors) fleet.setColor(mac, color, now)
+    }
+
     fun release(mac: Mac) = command { fleet.release(mac, it) }
 
     fun setId(mac: Mac, id: Int): Boolean {

@@ -16,4 +16,10 @@ class Debouncer(private val scope: CoroutineScope, private val delayMs: Long) {
             action()
         }
     }
+
+    /** Drops the action that has not run yet. */
+    fun cancel() {
+        job?.cancel()
+        job = null
+    }
 }

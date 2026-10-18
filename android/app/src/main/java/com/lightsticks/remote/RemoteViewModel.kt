@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.lightsticks.remote.color.PaletteColor
 import com.lightsticks.remote.lsbp.Mac
 import com.lightsticks.remote.lsbp.Rgb
+import com.lightsticks.remote.preset.Preset
+import com.lightsticks.remote.preset.PresetStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,9 +35,10 @@ data class PaletteState(
     val kelvin: Int = 4_000,
 )
 
-/** The selection and the command palette, on top of [FleetController]. */
-class RemoteViewModel(private val controller: FleetController) : ViewModel() {
+/** The selection, the command palette and the presets, on top of [FleetController]. */
+class RemoteViewModel(private val controller: FleetController, private val store: PresetStore) : ViewModel() {
     val fleet = controller.state
+    val presets = store.presets
 
     private val _selection = MutableStateFlow(Selection())
     val selection: StateFlow<Selection> = _selection.asStateFlow()
@@ -48,7 +51,8 @@ class RemoteViewModel(private val controller: FleetController) : ViewModel() {
     fun toggle(mac: Mac) {
         val s = _selection.value
         val macs = when {
-            s.all -> setOf(mac)
+            // Unticking one stick out of "all" keeps the rest ticked.
+            s.all -> fleet.value.sticks.map { it.mac }.toSet() - mac
             mac in s.macs -> s.macs - mac
             else -> s.macs + mac
         }
@@ -63,10 +67,6 @@ class RemoteViewModel(private val controller: FleetController) : ViewModel() {
 
     fun toggleAll() {
         _selection.value = if (_selection.value.all) Selection() else Selection(all = true)
-    }
-
-    fun clearSelection() {
-        _selection.value = Selection()
     }
 
     fun setMode(mode: PaletteMode) {
@@ -84,6 +84,21 @@ class RemoteViewModel(private val controller: FleetController) : ViewModel() {
         controller.remove(mac)
         _selection.value = _selection.value.let { it.copy(macs = it.macs - mac) }
     }
+
+    /** Saves what every stick of the roster shows or is getting now. */
+    fun savePreset() {
+        store.save(fleet.value.sticks)
+    }
+
+    /** Sends the preset at once; a palette change still waiting to go out is dropped. */
+    fun recall(preset: Preset) {
+        debouncer.cancel()
+        controller.setColors(preset.colors)
+    }
+
+    fun renamePreset(id: Long, name: String) = store.rename(id, name)
+
+    fun deletePreset(id: Long) = store.delete(id)
 
     private fun send(color: Rgb, target: Selection) {
         if (target.isEmpty) return

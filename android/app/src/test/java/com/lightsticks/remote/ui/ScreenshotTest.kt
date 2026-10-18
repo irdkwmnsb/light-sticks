@@ -17,6 +17,7 @@ import com.lightsticks.remote.fleet.Stick
 import com.lightsticks.remote.lsbp.Mac
 import com.lightsticks.remote.lsbp.Model
 import com.lightsticks.remote.lsbp.Rgb
+import com.lightsticks.remote.preset.Preset
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,9 +68,24 @@ class ScreenshotTest {
 
     private val selection = Selection(macs = setOf(fleet.sticks[0].mac, fleet.sticks[4].mac))
 
-    private val actions = RemoteActions({}, {}, {}, {}, { _, _ -> }, {}, {})
+    private val actions = RemoteActions({}, {}, {}, { _, _ -> }, {}, {})
 
-    private fun render(name: String, mode: PaletteMode, selection: Selection = this.selection) {
+    private val presets = listOf(
+        Preset.capture(1, "Открытие", fleet.sticks),
+        Preset(2, "Всё тёплое", fleet.sticks.associate { it.mac to Rgb(255, 180, 107) }),
+        Preset(3, "Радуга на весь зал, длинное имя, которое не влезет", (0 until 14).associate {
+            Mac(0x24_0A_C4_00_01_00L + it) to Rgb((it * 18) % 256, (255 - it * 18) % 256, (it * 60) % 256)
+        }),
+    )
+
+    private val presetActions = PresetActions({}, {}, { _, _ -> }, {})
+
+    private fun render(
+        name: String,
+        mode: PaletteMode,
+        selection: Selection = this.selection,
+        tab: TopTab = TopTab.STICKS,
+    ) {
         compose.setContent {
             LightSticksTheme {
                 RemoteContent(
@@ -78,6 +94,9 @@ class ScreenshotTest {
                     PaletteState(PaletteColor(hue = 28f, sat = 0.58f, value = 0.8f), mode, kelvin = 2_700),
                     locationOff = false,
                     actions = actions,
+                    presets = presets,
+                    presetActions = presetActions,
+                    initialTab = tab,
                 )
             }
         }
@@ -98,6 +117,9 @@ class ScreenshotTest {
 
     @Test
     fun hsv() = render("5_hsv", PaletteMode.HSV, Selection())
+
+    @Test
+    fun presetList() = render("7_preset_list", PaletteMode.PRESETS, tab = TopTab.PRESETS)
 
     @Test
     @Config(qualifiers = "+land")

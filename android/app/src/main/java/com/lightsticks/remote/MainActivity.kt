@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             LightSticksTheme {
-                LightSticksApp(controller)
+                LightSticksApp(controller, (application as App).presets)
             }
         }
     }

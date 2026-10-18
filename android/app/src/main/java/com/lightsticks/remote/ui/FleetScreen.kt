@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,12 +34,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,9 +75,11 @@ import com.lightsticks.remote.fleet.Stick
 import com.lightsticks.remote.hasRadioPermissions
 import com.lightsticks.remote.lsbp.Mac
 import com.lightsticks.remote.lsbp.Model
+import com.lightsticks.remote.preset.Preset
+import com.lightsticks.remote.preset.PresetStore
 
 @Composable
-fun LightSticksApp(controller: FleetController) {
+fun LightSticksApp(controller: FleetController, presets: PresetStore) {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(hasRadioPermissions(context)) }
     var locationOff by remember { mutableStateOf(scanNeedsLocation(context)) }
@@ -90,7 +94,7 @@ fun LightSticksApp(controller: FleetController) {
     if (!granted) {
         PermissionScreen { request.launch(RADIO_PERMISSIONS) }
     } else {
-        RemoteScreen(viewModel { RemoteViewModel(controller) }, controller, locationOff)
+        RemoteScreen(viewModel { RemoteViewModel(controller, presets) }, controller, locationOff)
     }
 }
 
@@ -125,19 +129,22 @@ private fun RemoteScreen(vm: RemoteViewModel, controller: FleetController, locat
     val fleet by vm.fleet.collectAsStateWithLifecycle()
     val selection by vm.selection.collectAsStateWithLifecycle()
     val palette by vm.palette.collectAsStateWithLifecycle()
+    val presets by vm.presets.collectAsStateWithLifecycle()
     var details by rememberSaveable { mutableStateOf<Long?>(null) }
     val actions = remember(vm, controller) {
         RemoteActions(
             toggle = vm::toggle,
             toggleAll = vm::toggleAll,
-            clearSelection = vm::clearSelection,
             resolveConflicts = controller::resolveConflicts,
             change = vm::change,
             setMode = vm::setMode,
             details = { details = it.value },
         )
     }
-    RemoteContent(fleet, selection, palette, locationOff, actions)
+    val presetActions = remember(vm) {
+        PresetActions(save = vm::savePreset, recall = vm::recall, rename = vm::renamePreset, delete = vm::deletePreset)
+    }
+    RemoteContent(fleet, selection, palette, locationOff, actions, presets, presetActions)
 
     val stick = details?.let { mac -> fleet.sticks.firstOrNull { it.mac == Mac(mac) } }
     if (stick != null) {
@@ -148,14 +155,13 @@ private fun RemoteScreen(vm: RemoteViewModel, controller: FleetController, locat
 class RemoteActions(
     val toggle: (Mac) -> Unit,
     val toggleAll: () -> Unit,
-    val clearSelection: () -> Unit,
     val resolveConflicts: () -> Unit,
     val change: (PaletteColor, Int?) -> Unit,
     val setMode: (PaletteMode) -> Unit,
     val details: (Mac) -> Unit,
 )
 
-/** Sticks on top, the command palette below (side by side in landscape). No app bar. */
+/** Sticks or presets on top, the command palette below (side by side in landscape). No app bar. */
 @Composable
 fun RemoteContent(
     fleet: FleetState,
@@ -163,6 +169,9 @@ fun RemoteContent(
     palette: PaletteState,
     locationOff: Boolean,
     actions: RemoteActions,
+    presets: List<Preset>,
+    presetActions: PresetActions,
+    initialTab: TopTab = TopTab.STICKS,
 ) {
     val selectedCount = if (selection.all) fleet.sticks.size else fleet.sticks.count { it.mac in selection.macs }
     Surface(Modifier.fillMaxSize()) {
@@ -172,7 +181,14 @@ fun RemoteContent(
                 // Edge to edge: keep clear of the system bars, cutouts and the keyboard.
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
-            val sticks = @Composable { m: Modifier -> StickPane(fleet, selection, locationOff, actions, m) }
+            val sticks = @Composable { m: Modifier ->
+                TopPane(
+                    initialTab,
+                    sticks = { StickPane(fleet, selection, locationOff, actions, it) },
+                    presets = { PresetPane(presets, fleet.sticks, presetActions, it) },
+                    modifier = m,
+                )
+            }
             val commands = @Composable { m: Modifier ->
                 Surface(m, tonalElevation = 2.dp) {
                     CommandPalette(palette, selection, selectedCount, actions.change, actions.setMode)
@@ -204,7 +220,7 @@ private fun StickPane(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
-        SelectionBar(fleet.sticks, selection, onAll = actions.toggleAll, onClear = actions.clearSelection)
+        Summary(fleet.sticks, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -217,6 +233,7 @@ private fun StickPane(
             if (conflicts > 0) {
                 item { ConflictBanner(conflicts, actions.resolveConflicts) }
             }
+            item(key = "all") { AllSticksRow(fleet.sticks, selection, actions.toggleAll) }
             if (fleet.sticks.isEmpty()) {
                 item {
                     Text(
@@ -239,30 +256,32 @@ private fun StickPane(
     }
 }
 
+/** Select-all row on top of the list: checked means every stick, including ones found later. */
 @Composable
-private fun SelectionBar(sticks: List<Stick>, selection: Selection, onAll: () -> Unit, onClear: () -> Unit) {
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(
-                selected = selection.all,
-                onClick = onAll,
-                label = { Text("Все палки") },
-            )
-            val chosen = sticks.count { it.mac in selection.macs }
-            Text(
-                when {
-                    selection.all -> "и новые, что найдутся"
-                    chosen > 0 -> "выбрано $chosen"
-                    else -> "или отметьте палки"
-                },
-                Modifier
-                    .weight(1f)
-                    .padding(start = 12.dp),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (!selection.isEmpty) TextButton(onClick = onClear) { Text("Сбросить") }
+private fun AllSticksRow(sticks: List<Stick>, selection: Selection, onToggle: () -> Unit) {
+    val state = when {
+        selection.all -> ToggleableState.On
+        sticks.any { it.mac in selection.macs } -> ToggleableState.Indeterminate
+        else -> ToggleableState.Off
+    }
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TriStateCheckbox(state = state, onClick = onToggle)
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                Text("Все палки", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "и новые, что найдутся",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        Summary(sticks)
+        HorizontalDivider()
     }
 }
 
@@ -312,13 +331,14 @@ private fun Banner(text: String, action: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Summary(sticks: List<Stick>) {
+private fun Summary(sticks: List<Stick>, modifier: Modifier = Modifier) {
     val online = sticks.count { it.link.status == LinkStatus.RESPONSIVE }
     val lagging = sticks.count { it.link.status == LinkStatus.LAGGING }
     val bailed = sticks.count { it.bailed }
     val pending = sticks.count { it.pending }
     Text(
         "Всего ${sticks.size} · на связи $online · тормозят $lagging · пропали $bailed · ждут $pending",
+        modifier,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
