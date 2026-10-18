@@ -19,10 +19,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -30,15 +33,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -155,8 +155,7 @@ class RemoteActions(
     val details: (Mac) -> Unit,
 )
 
-/** Sticks on top, the command palette below (side by side in landscape). */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Sticks on top, the command palette below (side by side in landscape). Full screen, no app bar. */
 @Composable
 fun RemoteContent(
     fleet: FleetState,
@@ -166,20 +165,12 @@ fun RemoteContent(
     actions: RemoteActions,
 ) {
     val selectedCount = if (selection.all) fleet.sticks.size else fleet.sticks.count { it.mac in selection.macs }
-    Scaffold(
-        topBar = {
-            TopAppBar(title = {
-                Column {
-                    Text("Палки")
-                    Text(radioText(fleet.radio), style = MaterialTheme.typography.bodySmall)
-                }
-            })
-        },
-    ) { padding ->
+    Surface(Modifier.fillMaxSize()) {
         BoxWithConstraints(
             Modifier
-                .padding(padding)
-                .fillMaxSize(),
+                .fillMaxSize()
+                // System bars are hidden; keep clear of cutouts and the keyboard.
+                .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
             val sticks = @Composable { m: Modifier -> StickPane(fleet, selection, locationOff, actions, m) }
             val commands = @Composable { m: Modifier ->
@@ -218,9 +209,7 @@ private fun StickPane(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (fleet.radio is RadioState.BluetoothOff || fleet.radio is RadioState.Failed) {
-                item { RadioBanner(fleet.radio) }
-            }
+            radioProblem(fleet.radio)?.let { problem -> item { RadioBanner(fleet.radio, problem) } }
             if (locationOff) {
                 item { LocationBanner() }
             }
@@ -252,7 +241,7 @@ private fun StickPane(
 
 @Composable
 private fun SelectionBar(sticks: List<Stick>, selection: Selection, onAll: () -> Unit, onClear: () -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp)) {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FilterChip(
                 selected = selection.all,
@@ -277,21 +266,18 @@ private fun SelectionBar(sticks: List<Stick>, selection: Selection, onAll: () ->
     }
 }
 
-private fun radioText(radio: RadioState): String = when (radio) {
-    RadioState.Idle -> "радио выключено"
+/** Radio trouble worth a banner, or null when all is well. */
+private fun radioProblem(radio: RadioState): String? = when (radio) {
     RadioState.BluetoothOff -> "Bluetooth выключен"
-    RadioState.Starting -> "запуск радио…"
     is RadioState.Failed -> radio.reason
-    is RadioState.Running -> when {
-        radio.slots == 0 -> "слушаю пинги; вещание недоступно"
-        else -> "${if (radio.extended) "extended" else "legacy"} · слотов: ${radio.slots} · ${radio.advDataMax} B"
-    }
+    is RadioState.Running -> if (radio.slots == 0) "Вещание недоступно: команды не уходят, только слушаю пинги" else null
+    RadioState.Idle, RadioState.Starting -> null
 }
 
 @Composable
-private fun RadioBanner(radio: RadioState) {
+private fun RadioBanner(radio: RadioState, problem: String) {
     val enable = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
-    Banner(radioText(radio)) {
+    Banner(problem) {
         if (radio is RadioState.BluetoothOff) {
             TextButton(onClick = { enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }) { Text("Включить") }
         }
