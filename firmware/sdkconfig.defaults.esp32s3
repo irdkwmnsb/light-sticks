@@ -1,0 +1,6 @@
+# BLE 5 extended advertising/scanning: the half-size stick has the
+# EXT_ADV_RX capability (protocol 3.1, 10.4).
+CONFIG_BT_NIMBLE_EXT_ADV=y
+CONFIG_BT_NIMBLE_MAX_EXT_ADV_INSTANCES=1
+# Extended advertising reports carry up to 251 bytes of data.
+CONFIG_BT_NIMBLE_TRANSPORT_EVT_SIZE=257

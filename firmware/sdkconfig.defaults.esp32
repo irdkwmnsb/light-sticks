@@ -1,0 +1,6 @@
+# The ESP32 controller is BLE 4.2: legacy advertising only, so the meter
+# stick has no EXT_ADV_RX capability (protocol 10.4). Classic Bluetooth is
+# not used.
+CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y
+CONFIG_BTDM_CTRL_MODE_BR_EDR_ONLY=n
+CONFIG_BTDM_CTRL_MODE_BTDM=n

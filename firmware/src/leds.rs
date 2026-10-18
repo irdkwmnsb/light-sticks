@@ -1,5 +1,5 @@
-//! Four WS2815 strips, one RMT TX channel each. The whole stick shows a
-//! single color.
+//! WS2815 strips, one RMT TX channel each. The whole stick shows a single
+//! color.
 
 use core::time::Duration;
 
@@ -25,9 +25,13 @@ const T1H: Duration = Duration::from_nanos(900);
 const T1L: Duration = Duration::from_nanos(300);
 const RESET_US: u32 = 300;
 
-/// ESP32-S3 has 4 TX channels with 48-symbol memory blocks; a larger
-/// block would take a neighbour's memory and the 4th channel would fail.
+/// One RMT memory block per channel. ESP32-S3 has 4 TX channels with
+/// 48-symbol blocks; a larger block would take a neighbour's memory and the
+/// 4th channel would fail. ESP32 blocks hold 64 symbols.
+#[cfg(esp_idf_idf_target_esp32s3)]
 const MEMORY_BLOCK_SYMBOLS: usize = 48;
+#[cfg(not(esp_idf_idf_target_esp32s3))]
+const MEMORY_BLOCK_SYMBOLS: usize = 64;
 
 struct Strip<'d> {
     channel: TxChannelDriver<'d>,
@@ -76,8 +80,8 @@ impl<'d> Leds<'d> {
         })
     }
 
-    /// Paints every pixel with `color`; the four strips are written in
-    /// parallel. Blocks for ~3 ms.
+    /// Paints every pixel with `color`; the strips are written in
+    /// parallel. Blocks for ~30 µs per pixel of a strip.
     pub fn show(&mut self, color: Rgb) -> Result<(), EspError> {
         for pixel in self.frame.chunks_exact_mut(3) {
             pixel.copy_from_slice(&[color.r, color.g, color.b]);

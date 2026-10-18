@@ -2,8 +2,24 @@
 name = "light-stick"
 version = "0.1.0"
 edition = "2021"
-description = "Light stick firmware: LSBP v1 over BLE advertising, ESP32-S3"
+description = "Light stick firmware: LSBP v1 over BLE advertising, ESP32-S3 / ESP32"
 publish = false
+
+# Stick model; exactly one. Each model runs on its own chip, see the
+# aliases in .cargo/config.toml.
+[features]
+default = ["half"]
+# Half-size stick, ESP32-S3.
+half = []
+# Meter stick, ESP32.
+meter = []
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = [
+    "cfg(esp_idf_bt_nimble_ext_adv)",
+    "cfg(esp_idf_idf_target_esp32)",
+    "cfg(esp_idf_idf_target_esp32s3)",
+] }
 
 [[bin]]
 name = "light-stick"

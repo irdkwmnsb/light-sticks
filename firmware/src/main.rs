@@ -31,13 +31,7 @@ fn main() -> anyhow::Result<()> {
     let mut store = storage::IdStore::new(EspDefaultNvsPartition::take()?)?;
 
     // 6.2.2: all pixels off.
-    let pins = peripherals.pins;
-    let mut leds = leds::Leds::new([
-        pins.gpio13.into(),
-        pins.gpio18.into(),
-        pins.gpio17.into(),
-        pins.gpio16.into(),
-    ])?;
+    let mut leds = leds::Leds::new(config::strip_pins(peripherals.pins))?;
     leds.show(Rgb::BLACK)?;
 
     // 6.2.3: listen. Commands wait in the queue until the stick is set up.

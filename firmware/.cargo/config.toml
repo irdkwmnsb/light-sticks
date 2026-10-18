@@ -1,7 +1,20 @@
 [build]
+# Default: the half-size stick (feature `half`, ESP32-S3).
 target = "xtensa-esp32s3-espidf"
 
+[alias]
+# Build, flash and monitor one model. The model picks the chip.
+half = "run --release --target xtensa-esp32s3-espidf"
+meter = "run --release --target xtensa-esp32-espidf --no-default-features --features meter"
+build-half = "build --release --target xtensa-esp32s3-espidf"
+build-meter = "build --release --target xtensa-esp32-espidf --no-default-features --features meter"
+
 [target.xtensa-esp32s3-espidf]
+linker = "ldproxy"
+runner = "espflash flash --monitor"
+rustflags = ["--cfg", "espidf_time64"]
+
+[target.xtensa-esp32-espidf]
 linker = "ldproxy"
 runner = "espflash flash --monitor"
 rustflags = ["--cfg", "espidf_time64"]
@@ -10,5 +23,4 @@ rustflags = ["--cfg", "espidf_time64"]
 build-std = ["std", "panic_abort"]
 
 [env]
-MCU = "esp32s3"
 ESP_IDF_VERSION = "v5.5.5"

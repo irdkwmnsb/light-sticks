@@ -1,26 +1,34 @@
 //! BLE side: scanning for commands (3.1) and advertising the ping (3.2).
 //!
-//! esp32-nimble brings up the host and drives the advertising instance.
-//! The scan goes straight to NimBLE: esp32-nimble's `BLEScan` also scans
-//! the Coded PHY, which would halve the time spent listening on 1M.
+//! esp32-nimble brings up the host and drives the advertising. The scan
+//! goes straight to NimBLE: esp32-nimble's `BLEScan` also scans the Coded
+//! PHY, which would halve the time spent listening on 1M.
+//!
+//! On chips with BLE 5 (ESP32-S3) the stick scans extended advertising and
+//! pings through an extended advertising instance with legacy PDUs. The
+//! ESP32 controller is BLE 4.2: legacy scan and legacy advertising only.
+//! Such a model has no `EXT_ADV_RX` capability (protocol 10.4), and the
+//! remote falls back to legacy while it is online (protocol 7.4).
 
 use core::ffi::{c_int, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::OnceLock;
 
-use esp32_nimble::enums::{PrimPhy, SecPhy};
-use esp32_nimble::{BLEDevice, BLEError, BLEExtAdvertisement};
+use esp32_nimble::{BLEDevice, BLEError};
 use esp_idf_svc::sys;
 use lsbp::{Mac, Message, Ping, COMPANY_ID, PING_MESSAGE_LEN};
 
 use crate::config::{PING_INTERVAL_MS, SCAN_INTERVAL_MS};
 
-const PING_INSTANCE: u8 = 0;
-
 /// Commands copied out of the NimBLE host task for the main loop.
 static COMMANDS: OnceLock<SyncSender<Vec<u8>>> = OnceLock::new();
 static SCANNING: AtomicBool = AtomicBool::new(false);
+
+/// Advertising interval in 0.625 ms units.
+const PING_ITVL: u32 = PING_INTERVAL_MS * 1000 / 625;
+/// Scan interval and window in 0.625 ms units.
+const SCAN_ITVL: u16 = (SCAN_INTERVAL_MS * 1000 / 625) as u16;
 
 pub struct Radio {
     device: &'static mut BLEDevice,
@@ -53,30 +61,7 @@ impl Radio {
         if SCANNING.load(Ordering::Acquire) {
             return Ok(());
         }
-        let itvl = (SCAN_INTERVAL_MS * 1000 / 625) as u16;
-        let mut params = sys::ble_gap_ext_disc_params {
-            itvl,
-            window: itvl,
-            ..Default::default()
-        };
-        params.set_passive(1);
-        // Duration 0: scan until cancelled. Duplicate filtering off: the
-        // remote changes the data without changing its address (3.1).
-        let rc = unsafe {
-            sys::ble_gap_ext_disc(
-                sys::BLE_OWN_ADDR_PUBLIC as _,
-                0,
-                0,
-                0,
-                sys::BLE_HCI_SCAN_FILT_NO_WL as _,
-                0,
-                &params,
-                core::ptr::null(),
-                Some(on_gap_event),
-                core::ptr::null_mut(),
-            )
-        };
-        BLEError::convert(rc as _)?;
+        BLEError::convert(start_scan() as _)?;
         SCANNING.store(true, Ordering::Release);
         log::info!("scanning");
         Ok(())
@@ -85,19 +70,20 @@ impl Radio {
     /// Advertises `ping` from now on: legacy, non-connectable, from the
     /// public address (3.2). The first event with the new data follows
     /// right away.
+    #[cfg(esp_idf_bt_nimble_ext_adv)]
     pub fn set_ping(&mut self, ping: &Ping) -> Result<(), BLEError> {
-        let mut data = [0; 2 + PING_MESSAGE_LEN];
-        data[..2].copy_from_slice(&COMPANY_ID.to_le_bytes());
-        data[2..].copy_from_slice(&ping.to_message());
+        use esp32_nimble::enums::{PrimPhy, SecPhy};
+        use esp32_nimble::BLEExtAdvertisement;
 
-        let itvl = PING_INTERVAL_MS * 1000 / 625;
+        const PING_INSTANCE: u8 = 0;
+
         let mut adv = BLEExtAdvertisement::new(PrimPhy::Phy1M, SecPhy::Phy1M);
         adv.legacy_advertising(true);
         adv.connectable(false);
         adv.scannable(false);
-        adv.min_interval(itvl);
-        adv.max_interval(itvl);
-        adv.manufacturer_data(&data);
+        adv.min_interval(PING_ITVL);
+        adv.max_interval(PING_ITVL);
+        adv.manufacturer_data(&manufacturer_data(ping));
 
         let mut advertising = self.device.get_advertising().lock();
         // An instance is reconfigured only while stopped.
@@ -110,11 +96,101 @@ impl Radio {
         self.advertising = true;
         Ok(())
     }
+
+    /// Advertises `ping` from now on: legacy, non-connectable, from the
+    /// public address (3.2). New data goes out with the next event.
+    #[cfg(not(esp_idf_bt_nimble_ext_adv))]
+    pub fn set_ping(&mut self, ping: &Ping) -> Result<(), BLEError> {
+        use esp32_nimble::enums::ConnMode;
+
+        let mfg = manufacturer_data(ping);
+        let mut data = [0; 2 + MANUFACTURER_DATA_LEN];
+        data[0] = (1 + MANUFACTURER_DATA_LEN) as u8;
+        data[1] = lsbp::AD_TYPE_MANUFACTURER_DATA;
+        data[2..].copy_from_slice(&mfg);
+
+        let mut advertising = self.device.get_advertising().lock();
+        // Legacy advertising data may change while advertising.
+        advertising.set_raw_data(&data)?;
+        if !self.advertising {
+            advertising
+                .advertisement_type(ConnMode::Non)
+                .scan_response(false)
+                .min_interval(PING_ITVL as u16)
+                .max_interval(PING_ITVL as u16);
+            advertising.start()?;
+            self.advertising = true;
+        }
+        Ok(())
+    }
+}
+
+const MANUFACTURER_DATA_LEN: usize = 2 + PING_MESSAGE_LEN;
+
+/// Manufacturer Specific Data value: Company ID, then the ping (3.3).
+fn manufacturer_data(ping: &Ping) -> [u8; MANUFACTURER_DATA_LEN] {
+    let mut data = [0; MANUFACTURER_DATA_LEN];
+    data[..2].copy_from_slice(&COMPANY_ID.to_le_bytes());
+    data[2..].copy_from_slice(&ping.to_message());
+    data
+}
+
+/// Passive scan on 1M, interval = window, until cancelled. Duplicate
+/// filtering is off: the remote changes the data without changing its
+/// address (3.1).
+#[cfg(esp_idf_bt_nimble_ext_adv)]
+fn start_scan() -> c_int {
+    let mut params = sys::ble_gap_ext_disc_params {
+        itvl: SCAN_ITVL,
+        window: SCAN_ITVL,
+        ..Default::default()
+    };
+    params.set_passive(1);
+    unsafe {
+        sys::ble_gap_ext_disc(
+            sys::BLE_OWN_ADDR_PUBLIC as _,
+            0,
+            0,
+            0,
+            sys::BLE_HCI_SCAN_FILT_NO_WL as _,
+            0,
+            &params,
+            core::ptr::null(),
+            Some(on_gap_event),
+            core::ptr::null_mut(),
+        )
+    }
+}
+
+/// Passive legacy scan, interval = window, until cancelled. Duplicate
+/// filtering is off: the remote changes the data without changing its
+/// address (3.1).
+#[cfg(not(esp_idf_bt_nimble_ext_adv))]
+fn start_scan() -> c_int {
+    let mut params = sys::ble_gap_disc_params {
+        itvl: SCAN_ITVL,
+        window: SCAN_ITVL,
+        filter_policy: sys::BLE_HCI_SCAN_FILT_NO_WL as _,
+        ..Default::default()
+    };
+    params.set_passive(1);
+    params.set_filter_duplicates(0);
+    params.set_limited(0);
+    unsafe {
+        sys::ble_gap_disc(
+            sys::BLE_OWN_ADDR_PUBLIC as _,
+            i32::MAX,
+            &params,
+            Some(on_gap_event),
+            core::ptr::null_mut(),
+        )
+    }
 }
 
 extern "C" fn on_gap_event(event: *mut sys::ble_gap_event, _arg: *mut c_void) -> c_int {
     let event = unsafe { &*event };
     match event.type_ as u32 {
+        #[cfg(esp_idf_bt_nimble_ext_adv)]
         sys::BLE_GAP_EVENT_EXT_DISC => {
             let disc = unsafe { &event.__bindgen_anon_1.ext_disc };
             // Chained extended advertising arrives in fragments; only a
@@ -122,6 +198,14 @@ extern "C" fn on_gap_event(event: *mut sys::ble_gap_event, _arg: *mut c_void) ->
             if disc.data_status as u32 == sys::BLE_GAP_EXT_ADV_DATA_STATUS_COMPLETE
                 && disc.length_data > 0
             {
+                let data = unsafe { core::slice::from_raw_parts(disc.data, disc.length_data as usize) };
+                forward(data);
+            }
+        }
+        #[cfg(not(esp_idf_bt_nimble_ext_adv))]
+        sys::BLE_GAP_EVENT_DISC => {
+            let disc = unsafe { &event.__bindgen_anon_1.disc };
+            if disc.length_data > 0 {
                 let data = unsafe { core::slice::from_raw_parts(disc.data, disc.length_data as usize) };
                 forward(data);
             }
