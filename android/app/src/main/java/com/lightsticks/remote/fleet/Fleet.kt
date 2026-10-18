@@ -1,6 +1,7 @@
 package com.lightsticks.remote.fleet
 
 import com.lightsticks.remote.lsbp.BROADCAST_ID
+import com.lightsticks.remote.lsbp.Capability
 import com.lightsticks.remote.lsbp.Mac
 import com.lightsticks.remote.lsbp.PingRecord
 import com.lightsticks.remote.lsbp.RecordType
@@ -45,6 +46,9 @@ class Fleet(roster: Collection<Stick> = emptyList(), private val random: Random 
     val roster: List<Stick> get() = sticks.values.toList()
 
     operator fun get(mac: Mac): Stick? = sticks[mac]
+
+    /** Common capabilities of the sticks on link at `now` (protocol, 7.4). */
+    fun airCaps(now: Long): Set<Capability> = airCaps(sticks.values, now)
 
     /**
      * Handles a ping. Returns true if something the roster stores changed:

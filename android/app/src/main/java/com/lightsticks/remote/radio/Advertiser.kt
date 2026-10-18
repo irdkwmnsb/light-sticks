@@ -46,13 +46,40 @@ class Advertiser(private val adapter: BluetoothAdapter) {
     /** K: sets that started. */
     val slotCount: Int get() = slots.size
 
-    /** Starts the sets, extended if the controller claims support. */
-    suspend fun start(): Boolean {
+    /** The flag lies: extended sets failed with FEATURE_UNSUPPORTED. Kept until the app restarts. */
+    private var extendedUnsupported = false
+
+    /** Extended failed otherwise, or the controller rejected our data. Kept until [start]. */
+    private var extendedFailed = false
+
+    /** Whether the controller can do extended (implementation_v1.md, 1.4). */
+    val canExtend: Boolean
+        get() = adapter.isLeExtendedAdvertisingSupported && !extendedUnsupported && !extendedFailed
+
+    /** Starts the sets: extended if asked and the controller can, legacy otherwise. */
+    suspend fun start(extended: Boolean): Boolean {
         stop()
-        if (adapter.isLeExtendedAdvertisingSupported) {
+        extendedFailed = false
+        return restart(extended)
+    }
+
+    /**
+     * Replaces the sets with new ones of the given kind. The old sets stop
+     * before the new ones start, so no message of the old kind is on air
+     * with a new one (protocol, 7.2, 7.4). The new sets carry nothing
+     * until [show].
+     */
+    suspend fun restart(extended: Boolean): Boolean {
+        stopAndWait()
+        if (extended && canExtend) {
             val status = startSlots(extended = true)
             if (slots.isNotEmpty()) return true
             Log.w(TAG, "extended advertising failed ($status), falling back to legacy")
+            if (status == AdvertisingSetCallback.ADVERTISE_FAILED_FEATURE_UNSUPPORTED) {
+                extendedUnsupported = true
+            } else {
+                extendedFailed = true
+            }
         }
         startSlots(extended = false)
         return slots.isNotEmpty()
@@ -60,9 +87,8 @@ class Advertiser(private val adapter: BluetoothAdapter) {
 
     /** Downgrades to legacy, for a controller that rejects our extended data. */
     suspend fun fallBackToLegacy(): Boolean {
-        stop()
-        startSlots(extended = false)
-        return slots.isNotEmpty()
+        extendedFailed = true
+        return restart(extended = false)
     }
 
     /**
@@ -122,6 +148,19 @@ class Advertiser(private val adapter: BluetoothAdapter) {
         slots = emptyList()
     }
 
+    /** Like [stop], but waits for each set to report stopped. */
+    private suspend fun stopAndWait() {
+        val advertiser = adapter.bluetoothLeAdvertiser
+        val old = slots
+        slots = emptyList()
+        if (advertiser == null) return
+        for (slot in old) {
+            val status = runCatching { slot.await(Op.Stop) { advertiser.stopAdvertisingSet(slot) } }
+                .getOrDefault(STATUS_TIMEOUT)
+            if (status == STATUS_TIMEOUT) Log.w(TAG, "stopAdvertisingSet: no callback")
+        }
+    }
+
     /** Starts as many sets as the controller gives, up to MAX_SLOTS. Returns the last status. */
     private suspend fun startSlots(extended: Boolean): Int {
         val advertiser = adapter.bluetoothLeAdvertiser ?: return STATUS_TIMEOUT
@@ -174,6 +213,7 @@ class Advertiser(private val adapter: BluetoothAdapter) {
     private sealed interface Op {
         data object Start : Op
         data object Data : Op
+        data object Stop : Op
         data class Enable(val on: Boolean) : Op
     }
 
@@ -236,6 +276,8 @@ class Advertiser(private val adapter: BluetoothAdapter) {
             this.set = set
             complete(Op.Start, status)
         }
+
+        override fun onAdvertisingSetStopped(set: AdvertisingSet?) = complete(Op.Stop, ADVERTISE_SUCCESS)
 
         override fun onAdvertisingDataSet(set: AdvertisingSet?, status: Int) = complete(Op.Data, status)
 

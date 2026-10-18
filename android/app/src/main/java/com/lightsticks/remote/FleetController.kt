@@ -13,8 +13,12 @@ import com.lightsticks.remote.fleet.Fleet
 import com.lightsticks.remote.fleet.RosterCodec
 import com.lightsticks.remote.fleet.Stick
 import com.lightsticks.remote.fleet.Timing
+import com.lightsticks.remote.fleet.nextExtended
+import com.lightsticks.remote.fleet.useExtended
+import com.lightsticks.remote.lsbp.Capability
 import com.lightsticks.remote.lsbp.Mac
 import com.lightsticks.remote.lsbp.Rgb
+import com.lightsticks.remote.lsbp.capabilitiesOf
 import com.lightsticks.remote.radio.Advertiser
 import com.lightsticks.remote.radio.PingScanner
 import kotlinx.coroutines.CancellationException
@@ -71,11 +75,14 @@ class FleetController(private val context: Context) {
     private val fleet = Fleet(loadRoster())
 
     private val advertiser = adapter?.let { Advertiser(it) }
+    private val advertiserExtended: Boolean get() = advertiser?.extended == true
     private val scanner = adapter?.let {
         PingScanner(
             it,
             onPing = { mac, ping, rssi, time ->
                 if (fleet.onPing(mac, ping, rssi, time)) dirty = true
+                // A stick deaf to extended: go legacy right away (protocol, 7.4).
+                if (advertiserExtended && Capability.EXT_ADV_RX !in capabilitiesOf(ping.model)) replan.trySend(Unit)
             },
             onFailed = { code -> fail("Сканирование не запустилось (код $code)") },
         )
@@ -203,7 +210,10 @@ class FleetController(private val context: Context) {
                     fail("Сканер недоступен")
                     return@launch
                 }
-                if (!advertiser.start()) Log.w(TAG, "no advertising sets: commands will not be sent")
+                val caps = fleet.airCaps(SystemClock.elapsedRealtime())
+                if (!advertiser.start(extended = Capability.EXT_ADV_RX in caps)) {
+                    Log.w(TAG, "no advertising sets: commands will not be sent")
+                }
                 setRunning()
                 runAir(advertiser)
             } catch (e: CancellationException) {
@@ -249,8 +259,10 @@ class FleetController(private val context: Context) {
     }
 
     private suspend fun air(advertiser: Advertiser, tick: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        matchKind(advertiser, now, tick)
         val plan = if (tick) {
-            fleet.tick(SystemClock.elapsedRealtime(), advertiser.mode, advertiser.slotCount)
+            fleet.tick(now, advertiser.mode, advertiser.slotCount)
         } else {
             fleet.replan(advertiser.mode, advertiser.slotCount)
         }
@@ -267,6 +279,20 @@ class FleetController(private val context: Context) {
             advertiser.show(legacy.packets.map { it.bytes }, urgent = true)
         }
         if (tick) publish()
+    }
+
+    /**
+     * Switches the advertising kind to what the sticks on link receive
+     * (implementation_v1.md, 1.4). The new sets start empty, and the next
+     * plan goes on air urgently in the new mode.
+     */
+    private suspend fun matchKind(advertiser: Advertiser, now: Long, tick: Boolean) {
+        val wanted = useExtended(advertiser.canExtend, fleet.airCaps(now))
+        val next = nextExtended(advertiser.extended, wanted, tick) ?: return
+        Log.i(TAG, "switching to ${if (next) "extended" else "legacy"} advertising")
+        advertiser.restart(next)
+        setRunning()
+        urgent = true
     }
 
     private fun setRunning() {

@@ -33,6 +33,16 @@ object Model {
     const val HALF = 0x02
 }
 
+/** Stick capabilities (10.4). A capability is a property of the model (2.4). */
+enum class Capability { EXT_ADV_RX }
+
+/** Capabilities of `model` (10.2); an unknown model has none (7.3). */
+fun capabilitiesOf(model: Int): Set<Capability> = when (model) {
+    Model.METER -> emptySet()
+    Model.HALF -> setOf(Capability.EXT_ADV_RX)
+    else -> emptySet()
+}
+
 /** Whether `id` may be assigned to a stick (2.2). */
 fun isAssignableId(id: Int): Boolean = id in 0x0001..0xFFFE
 
