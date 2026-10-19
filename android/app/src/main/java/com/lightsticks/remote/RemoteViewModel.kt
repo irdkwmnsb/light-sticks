@@ -1,5 +1,6 @@
 package com.lightsticks.remote
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lightsticks.remote.color.PaletteColor
@@ -11,8 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** A color goes out this long after the last change in the palette. */
-const val SEND_DEBOUNCE_MS = 500L
+/** Palette changes go out at most this often: the first at once, the last always. */
+const val SEND_THROTTLE_MS = 100L
 
 /** Who gets the palette's color: every stick (one broadcast record), or the chosen ones. */
 data class Selection(val all: Boolean = false, val macs: Set<Mac> = emptySet()) {
@@ -21,12 +22,12 @@ data class Selection(val all: Boolean = false, val macs: Set<Mac> = emptySet()) 
     fun contains(mac: Mac): Boolean = all || mac in macs
 }
 
-enum class PaletteMode(val title: String) {
-    PRESETS("Цвета"),
-    CCT("CCT"),
-    WHEEL("Круг"),
-    RGB("RGB"),
-    HSV("HSV"),
+enum class PaletteMode(@StringRes val title: Int) {
+    PRESETS(R.string.palette_colors),
+    CCT(R.string.palette_cct),
+    WHEEL(R.string.palette_wheel),
+    RGB(R.string.palette_rgb),
+    HSV(R.string.palette_hsv),
 }
 
 data class PaletteState(
@@ -46,7 +47,7 @@ class RemoteViewModel(private val controller: FleetController, private val store
     private val _palette = MutableStateFlow(PaletteState())
     val palette: StateFlow<PaletteState> = _palette.asStateFlow()
 
-    private val debouncer = Debouncer(viewModelScope, SEND_DEBOUNCE_MS)
+    private val throttler = Throttler(viewModelScope, SEND_THROTTLE_MS)
 
     fun toggle(mac: Mac) {
         val s = _selection.value
@@ -73,7 +74,7 @@ class RemoteViewModel(private val controller: FleetController, private val store
         _palette.value = _palette.value.copy(mode = mode)
     }
 
-    /** A change in the palette: shown at once, sent after [SEND_DEBOUNCE_MS]. */
+    /** A change in the palette: shown at once, sent at most every [SEND_THROTTLE_MS]. */
     fun change(color: PaletteColor, kelvin: Int? = null) {
         val p = _palette.value
         _palette.value = p.copy(color = color, kelvin = kelvin ?: p.kelvin)
@@ -85,14 +86,14 @@ class RemoteViewModel(private val controller: FleetController, private val store
         _selection.value = _selection.value.let { it.copy(macs = it.macs - mac) }
     }
 
-    /** Saves what every stick of the roster shows or is getting now. */
-    fun savePreset() {
-        store.save(fleet.value.sticks)
+    /** Saves what every stick of the roster shows or is getting now; [name] words "Preset N". */
+    fun savePreset(name: (Int) -> String) {
+        store.save(fleet.value.sticks, name)
     }
 
     /** Sends the preset at once; a palette change still waiting to go out is dropped. */
     fun recall(preset: Preset) {
-        debouncer.cancel()
+        throttler.cancel()
         controller.setColors(preset.colors)
     }
 
@@ -102,7 +103,7 @@ class RemoteViewModel(private val controller: FleetController, private val store
 
     private fun send(color: Rgb, target: Selection) {
         if (target.isEmpty) return
-        debouncer.submit {
+        throttler.submit {
             if (target.all) controller.setAllColor(color) else controller.setColors(target.macs, color)
         }
     }

@@ -3,7 +3,6 @@ package com.lightsticks.remote.preset
 import com.lightsticks.remote.fleet.Stick
 import com.lightsticks.remote.lsbp.Mac
 import com.lightsticks.remote.lsbp.Rgb
-import com.lightsticks.remote.ui.sticksNoun
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -46,16 +45,9 @@ class PresetTest {
 
     @Test
     fun `new names take the first free number`() {
-        assertEquals("Пресет 1", nextPresetName(emptyList()))
-        val taken = listOf(Preset(1, "Пресет 1", emptyMap()), Preset(2, "Пресет 3", emptyMap()))
-        assertEquals("Пресет 2", nextPresetName(taken))
-    }
-
-    @Test
-    fun `stick count agrees with the number`() {
-        assertEquals(
-            listOf("палок", "палка", "палки", "палки", "палок", "палок", "палка", "палок", "палки"),
-            listOf(0, 1, 2, 4, 5, 11, 21, 112, 103).map { sticksNoun(it) },
-        )
+        val name = { n: Int -> "Preset $n" }
+        assertEquals("Preset 1", nextPresetName(emptyList(), name))
+        val taken = listOf(Preset(1, "Preset 1", emptyMap()), Preset(2, "Preset 3", emptyMap()))
+        assertEquals("Preset 2", nextPresetName(taken, name))
     }
 }

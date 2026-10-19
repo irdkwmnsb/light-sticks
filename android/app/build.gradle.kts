@@ -32,6 +32,13 @@ android {
         compose = true
     }
 
+    bundle {
+        // The language is picked in the app: every translation must be installed.
+        language {
+            enableSplit = false
+        }
+    }
+
     testOptions {
         // Robolectric renders the screenshot tests on the JVM.
         unitTests.isIncludeAndroidResources = true

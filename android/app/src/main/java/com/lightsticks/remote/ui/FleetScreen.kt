@@ -8,11 +8,14 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,10 +29,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -46,11 +51,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,7 +74,9 @@ import com.lightsticks.remote.FleetController
 import com.lightsticks.remote.FleetState
 import com.lightsticks.remote.PaletteMode
 import com.lightsticks.remote.PaletteState
+import com.lightsticks.remote.R
 import com.lightsticks.remote.RADIO_PERMISSIONS
+import com.lightsticks.remote.RadioFailure
 import com.lightsticks.remote.RadioState
 import com.lightsticks.remote.RemoteViewModel
 import com.lightsticks.remote.Selection
@@ -77,9 +89,11 @@ import com.lightsticks.remote.lsbp.Mac
 import com.lightsticks.remote.lsbp.Model
 import com.lightsticks.remote.preset.Preset
 import com.lightsticks.remote.preset.PresetStore
+import com.lightsticks.remote.settings.AppSettings
+import com.lightsticks.remote.settings.SettingsStore
 
 @Composable
-fun LightSticksApp(controller: FleetController, presets: PresetStore) {
+fun LightSticksApp(controller: FleetController, presets: PresetStore, settings: SettingsStore) {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(hasRadioPermissions(context)) }
     var locationOff by remember { mutableStateOf(scanNeedsLocation(context)) }
@@ -94,7 +108,7 @@ fun LightSticksApp(controller: FleetController, presets: PresetStore) {
     if (!granted) {
         PermissionScreen { request.launch(RADIO_PERMISSIONS) }
     } else {
-        RemoteScreen(viewModel { RemoteViewModel(controller, presets) }, controller, locationOff)
+        RemoteScreen(viewModel { RemoteViewModel(controller, presets) }, controller, settings, locationOff)
     }
 }
 
@@ -114,22 +128,23 @@ private fun PermissionScreen(onRequest: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Нужен доступ к Bluetooth", style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.permission_title), style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Пульт слушает пинги палок и вещает им команды по Bluetooth LE.",
+            stringResource(R.string.permission_text),
             Modifier.padding(vertical = 16.dp),
             style = MaterialTheme.typography.bodyMedium,
         )
-        Button(onClick = onRequest) { Text("Разрешить") }
+        Button(onClick = onRequest) { Text(stringResource(R.string.permission_grant)) }
     }
 }
 
 @Composable
-private fun RemoteScreen(vm: RemoteViewModel, controller: FleetController, locationOff: Boolean) {
+private fun RemoteScreen(vm: RemoteViewModel, controller: FleetController, settingsStore: SettingsStore, locationOff: Boolean) {
     val fleet by vm.fleet.collectAsStateWithLifecycle()
     val selection by vm.selection.collectAsStateWithLifecycle()
     val palette by vm.palette.collectAsStateWithLifecycle()
     val presets by vm.presets.collectAsStateWithLifecycle()
+    val settings by settingsStore.settings.collectAsStateWithLifecycle()
     var details by rememberSaveable { mutableStateOf<Long?>(null) }
     val actions = remember(vm, controller) {
         RemoteActions(
@@ -139,12 +154,23 @@ private fun RemoteScreen(vm: RemoteViewModel, controller: FleetController, locat
             change = vm::change,
             setMode = vm::setMode,
             details = { details = it.value },
+            locate = controller::locate,
         )
     }
-    val presetActions = remember(vm) {
-        PresetActions(save = vm::savePreset, recall = vm::recall, rename = vm::renamePreset, delete = vm::deletePreset)
+    // Keyed on the resources: a new preset is named in the language picked now.
+    val resources = LocalResources.current
+    val presetActions = remember(vm, resources) {
+        PresetActions(
+            save = { vm.savePreset { n -> resources.getString(R.string.preset_default_name, n) } },
+            recall = vm::recall,
+            rename = vm::renamePreset,
+            delete = vm::deletePreset,
+        )
     }
-    RemoteContent(fleet, selection, palette, locationOff, actions, presets, presetActions)
+    val settingsActions = remember(settingsStore) {
+        SettingsActions(settingsStore::setLanguage, settingsStore::setTheme, settingsStore::setDynamicColor)
+    }
+    RemoteContent(fleet, selection, palette, locationOff, actions, presets, presetActions, settings, settingsActions)
 
     val stick = details?.let { mac -> fleet.sticks.firstOrNull { it.mac == Mac(mac) } }
     if (stick != null) {
@@ -159,9 +185,11 @@ class RemoteActions(
     val change: (PaletteColor, Int?) -> Unit,
     val setMode: (PaletteMode) -> Unit,
     val details: (Mac) -> Unit,
+    /** Hold to locate: true on press, false on release. */
+    val locate: (Mac, Boolean) -> Unit,
 )
 
-/** Sticks or presets on top, the command palette below (side by side in landscape). No app bar. */
+/** Sticks, presets or settings on top, the command palette below (side by side in landscape). No app bar. */
 @Composable
 fun RemoteContent(
     fleet: FleetState,
@@ -171,6 +199,8 @@ fun RemoteContent(
     actions: RemoteActions,
     presets: List<Preset>,
     presetActions: PresetActions,
+    settings: AppSettings,
+    settingsActions: SettingsActions,
     initialTab: TopTab = TopTab.STICKS,
 ) {
     val selectedCount = if (selection.all) fleet.sticks.size else fleet.sticks.count { it.mac in selection.macs }
@@ -186,6 +216,7 @@ fun RemoteContent(
                     initialTab,
                     sticks = { StickPane(fleet, selection, locationOff, actions, it) },
                     presets = { PresetPane(presets, fleet.sticks, presetActions, it) },
+                    settings = { SettingsPane(settings, settingsActions, it) },
                     modifier = m,
                 )
             }
@@ -225,7 +256,9 @@ private fun StickPane(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            radioProblem(fleet.radio)?.let { problem -> item { RadioBanner(fleet.radio, problem) } }
+            if (hasRadioProblem(fleet.radio)) {
+                item { RadioBanner(fleet.radio) }
+            }
             if (locationOff) {
                 item { LocationBanner() }
             }
@@ -237,7 +270,7 @@ private fun StickPane(
             if (fleet.sticks.isEmpty()) {
                 item {
                     Text(
-                        "Палок пока не видно. Включите палки рядом с телефоном — они появятся по первому пингу.",
+                        stringResource(R.string.sticks_empty),
                         Modifier.padding(vertical = 24.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -250,6 +283,7 @@ private fun StickPane(
                     selected = selection.contains(stick.mac),
                     onToggle = { actions.toggle(stick.mac) },
                     onDetails = { actions.details(stick.mac) },
+                    onLocate = { actions.locate(stick.mac, it) },
                 )
             }
         }
@@ -273,9 +307,9 @@ private fun AllSticksRow(sticks: List<Stick>, selection: Selection, onToggle: ()
         ) {
             TriStateCheckbox(state = state, onClick = onToggle)
             Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                Text("Все палки", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.all_sticks), style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "и новые, что найдутся",
+                    stringResource(R.string.all_sticks_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -285,20 +319,33 @@ private fun AllSticksRow(sticks: List<Stick>, selection: Selection, onToggle: ()
     }
 }
 
-/** Radio trouble worth a banner, or null when all is well. */
-private fun radioProblem(radio: RadioState): String? = when (radio) {
-    RadioState.BluetoothOff -> "Bluetooth выключен"
-    is RadioState.Failed -> radio.reason
-    is RadioState.Running -> if (radio.slots == 0) "Вещание недоступно: команды не уходят, только слушаю пинги" else null
-    RadioState.Idle, RadioState.Starting -> null
+/** Radio trouble worth a banner. */
+private fun hasRadioProblem(radio: RadioState): Boolean = when (radio) {
+    RadioState.BluetoothOff, is RadioState.Failed -> true
+    is RadioState.Running -> radio.slots == 0
+    RadioState.Idle, RadioState.Starting -> false
 }
 
 @Composable
-private fun RadioBanner(radio: RadioState, problem: String) {
+private fun radioProblemText(radio: RadioState): String = when (radio) {
+    RadioState.BluetoothOff -> stringResource(R.string.radio_bluetooth_off)
+    is RadioState.Failed -> when (radio.failure) {
+        RadioFailure.NO_BLE -> stringResource(R.string.radio_no_ble)
+        RadioFailure.SCANNER_UNAVAILABLE -> stringResource(R.string.radio_scanner_unavailable)
+        RadioFailure.SCAN_FAILED -> stringResource(R.string.radio_scan_failed, radio.detail.orEmpty())
+        RadioFailure.ERROR -> stringResource(R.string.radio_error, radio.detail.orEmpty())
+    }
+    else -> stringResource(R.string.radio_no_advertising)
+}
+
+@Composable
+private fun RadioBanner(radio: RadioState) {
     val enable = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
-    Banner(problem) {
+    Banner(radioProblemText(radio)) {
         if (radio is RadioState.BluetoothOff) {
-            TextButton(onClick = { enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }) { Text("Включить") }
+            TextButton(onClick = { enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }) {
+                Text(stringResource(R.string.action_turn_on))
+            }
         }
     }
 }
@@ -306,17 +353,17 @@ private fun RadioBanner(radio: RadioState, problem: String) {
 @Composable
 private fun LocationBanner() {
     val context = LocalContext.current
-    Banner("Геолокация выключена: на этой версии Android без неё палки не видны.") {
+    Banner(stringResource(R.string.location_off)) {
         TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) {
-            Text("Включить")
+            Text(stringResource(R.string.action_turn_on))
         }
     }
 }
 
 @Composable
 private fun ConflictBanner(count: Int, onResolve: () -> Unit) {
-    Banner("У $count ${sticksWord(count)} одинаковые ID: по отдельности их не покрасить.") {
-        TextButton(onClick = onResolve) { Text("Развести") }
+    Banner(pluralStringResource(R.plurals.conflict_banner, count, count)) {
+        TextButton(onClick = onResolve) { Text(stringResource(R.string.conflict_resolve)) }
     }
 }
 
@@ -337,7 +384,7 @@ private fun Summary(sticks: List<Stick>, modifier: Modifier = Modifier) {
     val bailed = sticks.count { it.bailed }
     val pending = sticks.count { it.pending }
     Text(
-        "Всего ${sticks.size} · на связи $online · тормозят $lagging · пропали $bailed · ждут $pending",
+        stringResource(R.string.summary, sticks.size, online, lagging, bailed, pending),
         modifier,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -347,7 +394,14 @@ private fun Summary(sticks: List<Stick>, modifier: Modifier = Modifier) {
 /** Tap selects, long press opens the stick's card. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun StickRow(stick: Stick, now: Long, selected: Boolean, onToggle: () -> Unit, onDetails: () -> Unit) {
+private fun StickRow(
+    stick: Stick,
+    now: Long,
+    selected: Boolean,
+    onToggle: () -> Unit,
+    onDetails: () -> Unit,
+    onLocate: (Boolean) -> Unit,
+) {
     Column {
         Row(
             Modifier
@@ -362,11 +416,11 @@ private fun StickRow(stick: Stick, now: Long, selected: Boolean, onToggle: () ->
                     .weight(1f)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
-                Text(title(stick), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stickTitle(stick), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     listOfNotNull(
-                        "ID ${stick.id}".takeIf { stick.label != null },
-                        if (stick.conflict) "конфликт ID" else null,
+                        stringResource(R.string.stick_id, stick.id).takeIf { stick.label != null },
+                        if (stick.conflict) stringResource(R.string.stick_id_conflict) else null,
                         deliveryText(stick) ?: statusText(stick, now),
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
@@ -379,7 +433,9 @@ private fun StickRow(stick: Stick, now: Long, selected: Boolean, onToggle: () ->
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Column(horizontalAlignment = Alignment.End) {
+            LocateButton(enabled = !stick.bailed, onLocate = onLocate, modifier = Modifier.padding(end = 12.dp))
+            // Fixed width keeps the locate buttons in one column whatever the battery text.
+            Column(Modifier.widthIn(min = 40.dp), horizontalAlignment = Alignment.End) {
                 Box(
                     Modifier
                         .size(10.dp)
@@ -394,6 +450,47 @@ private fun StickRow(stick: Stick, now: Long, selected: Boolean, onToggle: () ->
             }
         }
         HorizontalDivider()
+    }
+}
+
+/**
+ * Hold to find the stick: it shows a random color until released. Takes
+ * the whole gesture, so the row under it neither toggles nor scrolls.
+ */
+@Composable
+fun LocateButton(enabled: Boolean, onLocate: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    var held by remember { mutableStateOf(false) }
+    // The lambda is new on every recomposition; restarting the gesture would end the hold.
+    val locate by rememberUpdatedState(onLocate)
+    val gesture = if (!enabled) Modifier else Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown().consume()
+            held = true
+            locate(true)
+            try {
+                do {
+                    val event = awaitPointerEvent()
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+            } finally {
+                held = false
+                locate(false)
+            }
+        }
+    }
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier.then(gesture),
+        shape = RoundedCornerShape(50),
+        color = if (held) colors.primary else colors.surface,
+        contentColor = when {
+            held -> colors.onPrimary
+            enabled -> colors.primary
+            else -> colors.onSurface.copy(alpha = 0.38f)
+        },
+        border = BorderStroke(1.dp, if (enabled) colors.outline else colors.outlineVariant),
+    ) {
+        Text(stringResource(R.string.locate), Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -414,38 +511,45 @@ fun StickSwatch(stick: Stick, size: Int = 40) {
     )
 }
 
-/** Genitive after "у": у 1 палки, у 2 палок, у 11 палок. */
-fun sticksWord(n: Int): String = if (n % 10 == 1 && n % 100 != 11) "палки" else "палок"
+@Composable
+fun stickTitle(stick: Stick): String = stick.label ?: stringResource(R.string.stick_title, stick.id)
 
-fun title(stick: Stick): String = stick.label ?: "Палка ${stick.id}"
-
+@Composable
 fun modelName(model: Int): String = when (model) {
-    Model.METER -> "метровая"
-    Model.HALF -> "половинка"
-    else -> "модель $model"
+    Model.METER -> stringResource(R.string.model_meter)
+    Model.HALF -> stringResource(R.string.model_half)
+    else -> stringResource(R.string.model_other, model)
 }
 
+@Composable
 fun statusText(stick: Stick, now: Long): String {
     val seen = stick.lastSeen
     return when (stick.link.status) {
-        LinkStatus.RESPONSIVE -> "на связи"
+        LinkStatus.RESPONSIVE -> stringResource(R.string.status_online)
         LinkStatus.LAGGING -> when (stick.link.reason) {
-            LagReason.NOT_APPLYING -> "не применяет команду"
-            else -> "теряет пинги"
+            LagReason.NOT_APPLYING -> stringResource(R.string.status_not_applying)
+            else -> stringResource(R.string.status_losing_pings)
         }
         LinkStatus.BAILED ->
-            if (seen == null) "не видна с запуска" else "пропала ${(now - seen).coerceAtLeast(0) / 1000} с назад"
+            if (seen == null) {
+                stringResource(R.string.status_never_seen)
+            } else {
+                stringResource(R.string.status_lost, ((now - seen).coerceAtLeast(0) / 1000).toInt())
+            }
     }
 }
 
+@Composable
 fun deliveryText(stick: Stick): String? = when {
-    stick.idPending -> "меняю ID на ${stick.desiredId}…"
-    stick.colorPending && stick.bailed -> "${stick.desired} — дошлю, когда появится"
-    stick.colorPending -> "доставляю ${stick.desired}…"
+    stick.idPending -> stringResource(R.string.delivery_id)
+    stick.colorPending && stick.bailed -> stringResource(R.string.delivery_queued)
+    stick.colorPending -> stringResource(R.string.delivery_sending)
     else -> null
 }
 
-fun batteryText(stick: Stick): String = stick.battery?.let { "$it%" } ?: "—"
+@Composable
+fun batteryText(stick: Stick): String =
+    stick.battery?.let { stringResource(R.string.battery_percent, it) } ?: stringResource(R.string.battery_unknown)
 
 @Composable
 fun Mono(text: String) = Text(text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)

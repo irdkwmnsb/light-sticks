@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_save">Сохранить</string>
+    <string name="action_delete">Удалить</string>
+    <string name="action_cancel">Отмена</string>
+    <string name="action_turn_on">Включить</string>
+    <string name="field_name">Имя</string>
+
+    <string name="permission_title">Нужен доступ к Bluetooth</string>
+    <string name="permission_text">Пульт слушает пинги палок и вещает им команды по Bluetooth LE.</string>
+    <string name="permission_grant">Разрешить</string>
+
+    <string name="tab_sticks">Палки</string>
+    <string name="tab_presets">Пресеты</string>
+    <string name="tab_settings">Настройки</string>
+
+    <string name="sticks_empty">Палок пока не видно. Включите палки рядом с телефоном — они появятся по первому пингу.</string>
+    <string name="all_sticks">Все палки</string>
+    <string name="all_sticks_hint">и новые, что найдутся</string>
+    <string name="summary">Всего %1$d · на связи %2$d · тормозят %3$d · пропали %4$d · ждут %5$d</string>
+    <string name="stick_title">Палка %1$d</string>
+    <string name="stick_id">ID %1$d</string>
+    <string name="stick_id_conflict">конфликт ID</string>
+    <string name="locate">Найти</string>
+
+    <string name="model_meter">метровая</string>
+    <string name="model_half">половинка</string>
+    <string name="model_other">модель %1$d</string>
+
+    <string name="status_online">на связи</string>
+    <string name="status_not_applying">не применяет команду</string>
+    <string name="status_losing_pings">теряет пинги</string>
+    <string name="status_never_seen">не видна с запуска</string>
+    <string name="status_lost">пропала %1$d с назад</string>
+
+    <string name="delivery_id">меняю ID</string>
+    <string name="delivery_queued">дошлю, когда появится</string>
+    <string name="delivery_sending">отправляю</string>
+
+    <string name="radio_bluetooth_off">Bluetooth выключен</string>
+    <string name="radio_no_advertising">Вещание недоступно: команды не уходят, только слушаю пинги</string>
+    <string name="radio_no_ble">Нет Bluetooth LE</string>
+    <string name="radio_scanner_unavailable">Сканер недоступен</string>
+    <string name="radio_scan_failed">Сканирование не запустилось (код %1$s)</string>
+    <string name="radio_error">Ошибка радио: %1$s</string>
+    <string name="location_off">Геолокация выключена: на этой версии Android без неё палки не видны.</string>
+    <!-- Genitive after "у": у 1 палки, у 2 палок, у 11 палок. -->
+    <plurals name="conflict_banner">
+        <item quantity="one">У %1$d палки одинаковые ID: по отдельности их не покрасить.</item>
+        <item quantity="few">У %1$d палок одинаковые ID: по отдельности их не покрасить.</item>
+        <item quantity="many">У %1$d палок одинаковые ID: по отдельности их не покрасить.</item>
+        <item quantity="other">У %1$d палки одинаковые ID: по отдельности их не покрасить.</item>
+    </plurals>
+    <string name="conflict_resolve">Развести</string>
+
+    <string name="stick_info">ID %1$d · %2$s · прошивка %3$d</string>
+    <string name="stick_battery">заряд %1$s</string>
+    <string name="stick_conflict_detail">Другая палка пингует с тем же ID %1$d: пока ID не разведены, цвет им по отдельности не задать.</string>
+    <string name="stick_release">Не управлять цветом</string>
+    <string name="stick_remove">Удалить из ростера</string>
+    <string name="stick_new_id">Новый ID</string>
+    <string name="stick_free_id">Свободный</string>
+    <string name="stick_assign_id">Назначить ID</string>
+    <string name="stick_id_range">ID от 1 до 65534</string>
+    <string name="stick_id_taken">ID %1$d занят</string>
+
+    <string name="presets_nothing_to_save">Палок нет — сохранять нечего</string>
+    <string name="presets_hint">Запомнит, какой цвет у каждой палки</string>
+    <string name="presets_empty">Пресетов пока нет. «Сохранить» запомнит, какой цвет у какой палки. Долгое нажатие на пресет — переименовать или удалить.</string>
+    <plurals name="preset_sticks">
+        <item quantity="one">%1$d палка</item>
+        <item quantity="few">%1$d палки</item>
+        <item quantity="many">%1$d палок</item>
+        <item quantity="other">%1$d палки</item>
+    </plurals>
+    <string name="preset_missing">%1$d нет в списке</string>
+    <string name="preset_apply">Применить</string>
+    <string name="preset_dialog_title">Пресет</string>
+    <string name="preset_default_name">Пресет %1$d</string>
+
+    <string name="palette_colors">Цвета</string>
+    <string name="palette_wheel">Круг</string>
+    <string name="target_all">→ все палки</string>
+    <string name="target_selected">→ выбрано: %1$d</string>
+    <string name="target_none">выберите палки сверху</string>
+    <string name="brightness">Яркость</string>
+    <string name="brightness_off">Выкл</string>
+
+    <string name="settings_language">Язык</string>
+    <string name="settings_language_system">Системный</string>
+    <string name="settings_theme">Тема</string>
+    <string name="settings_theme_system">Системная</string>
+    <string name="settings_theme_light">Светлая</string>
+    <string name="settings_theme_dark">Тёмная</string>
+    <string name="settings_dynamic_color">Цвета из обоев</string>
+    <string name="settings_dynamic_color_hint">Material You</string>
+</resources>

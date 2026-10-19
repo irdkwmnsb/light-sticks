@@ -1,5 +1,7 @@
 package com.lightsticks.remote.fleet
 
+import com.lightsticks.remote.color.hsvToRgb
+import com.lightsticks.remote.color.rgbToHsv
 import com.lightsticks.remote.lsbp.BROADCAST_ID
 import com.lightsticks.remote.lsbp.Capability
 import com.lightsticks.remote.lsbp.Mac
@@ -38,6 +40,9 @@ class Fleet(roster: Collection<Stick> = emptyList(), private val random: Random 
     private val sticks = LinkedHashMap<Mac, Stick>().apply { roster.forEach { put(it.mac, it) } }
     private var cursor = 0
     private var lastAired: Set<Mac> = emptySet()
+
+    /** Sticks being located, and the color each goes back to afterwards. */
+    private val locating = HashMap<Mac, Rgb>()
 
     /** Color of the "all sticks" mode; null — the mode is off. */
     var allColor: Rgb? = null
@@ -139,6 +144,7 @@ class Fleet(roster: Collection<Stick> = emptyList(), private val random: Random 
     fun setColor(mac: Mac, color: Rgb, now: Long) {
         val s = sticks[mac] ?: return
         allColor = null
+        locating.remove(mac)
         retarget(s.copy(desired = color), now)
     }
 
@@ -146,12 +152,38 @@ class Fleet(roster: Collection<Stick> = emptyList(), private val random: Random 
     fun release(mac: Mac, now: Long) {
         val s = sticks[mac] ?: return
         allColor = null
+        locating.remove(mac)
         retarget(s.copy(desired = null), now)
+    }
+
+    /**
+     * Lights the stick in a random saturated hue far from what it shows, to
+     * find it in the crowd; [endLocate] puts the old color back. Leaves the
+     * "all" mode, like [setColor].
+     */
+    fun locate(mac: Mac, now: Long) {
+        val s = sticks[mac] ?: return
+        val back = locating.getOrPut(mac) { s.desired ?: s.color }
+        val hue = rgbToHsv(back).first + random.nextInt(90, 271)
+        allColor = null
+        retarget(s.copy(desired = hsvToRgb(hue, 1f, 1f)), now)
+    }
+
+    /**
+     * Ends [locate]: the stick goes back to the color it had. An unmanaged
+     * stick stays managed with that color, or it would keep the random one.
+     * Does nothing if a command changed the stick in between.
+     */
+    fun endLocate(mac: Mac, now: Long) {
+        val back = locating.remove(mac) ?: return
+        val s = sticks[mac] ?: return
+        retarget(s.copy(desired = back), now)
     }
 
     /** Sets every stick of the roster, and every stick found while the mode lasts. */
     fun setAllColor(color: Rgb, now: Long) {
         allColor = color
+        locating.clear()
         for (s in sticks.values.toList()) retarget(s.copy(desired = color), now)
     }
 
@@ -199,6 +231,7 @@ class Fleet(roster: Collection<Stick> = emptyList(), private val random: Random 
     fun remove(mac: Mac): Boolean {
         if (sticks[mac]?.bailed != true) return false
         sticks.remove(mac)
+        locating.remove(mac)
         return true
     }
 

@@ -24,9 +24,9 @@ class PresetStore(private val file: File) {
     private val _presets = MutableStateFlow(load())
     val presets: StateFlow<List<Preset>> = _presets.asStateFlow()
 
-    fun save(sticks: Collection<Stick>): Preset {
+    fun save(sticks: Collection<Stick>, name: (Int) -> String): Preset {
         val list = _presets.value
-        val preset = Preset.capture((list.maxOfOrNull { it.id } ?: 0) + 1, nextPresetName(list), sticks)
+        val preset = Preset.capture((list.maxOfOrNull { it.id } ?: 0) + 1, nextPresetName(list, name), sticks)
         update(list + preset)
         return preset
     }

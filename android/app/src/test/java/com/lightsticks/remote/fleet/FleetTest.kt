@@ -177,9 +177,9 @@ class FleetTest {
     fun silenceMakesLaggingThenBailed() {
         second(1 to 1)
         val last = now - Timing.PING_PERIOD
-        fleet.tick(last + 2_000, LEGACY, 4)
+        fleet.tick(last + 3_400, LEGACY, 4)
         assertEquals(Link.RESPONSIVE, fleet[mac(1)]!!.link)
-        fleet.tick(last + 2_600, LEGACY, 4)
+        fleet.tick(last + 3_600, LEGACY, 4)
         assertEquals(Link(LinkStatus.LAGGING, LagReason.LOSING_PINGS), fleet[mac(1)]!!.link)
         fleet.tick(last + 10_100, LEGACY, 4)
         assertEquals(Link.BAILED, fleet[mac(1)]!!.link)
@@ -187,11 +187,11 @@ class FleetTest {
 
     @Test
     fun lostPingsMakeLagging() {
-        // Every other ping is lost: 6 pings in 10 s.
-        repeat(6) {
+        // Two pings of three are lost: 4 pings in 10 s.
+        repeat(5) {
             fleet.onPing(mac(1), ping(1), -50, now)
             fleet.tick(now, LEGACY, 4)
-            now += 2 * Timing.PING_PERIOD
+            now += 3 * Timing.PING_PERIOD
         }
         assertEquals(Link(LinkStatus.LAGGING, LagReason.LOSING_PINGS), fleet[mac(1)]!!.link)
 
@@ -211,15 +211,41 @@ class FleetTest {
     fun recoveryFromLaggingNeedsOnTimePings() {
         val t0 = now
         fleet.onPing(mac(1), ping(1), -50, t0)
-        fleet.tick(t0 + 3_000, LEGACY, 4)
+        fleet.tick(t0 + 4_000, LEGACY, 4)
         assertEquals(LinkStatus.LAGGING, fleet[mac(1)]!!.link.status)
 
-        for (k in 3..5) {
+        for (k in 4..6) {
             fleet.onPing(mac(1), ping(1), -50, t0 + k * 1_000L)
             assertEquals("ping at +${k}s", LinkStatus.LAGGING, fleet[mac(1)]!!.link.status)
         }
-        fleet.onPing(mac(1), ping(1), -50, t0 + 6_000)
+        fleet.onPing(mac(1), ping(1), -50, t0 + 7_000)
         assertEquals(Link.RESPONSIVE, fleet[mac(1)]!!.link)
+    }
+
+    @Test
+    fun fastPingAfterAChangeConfirmsIt() {
+        fleet.onPing(mac(1), ping(1), -50, now)
+        fleet.setColor(mac(1), RED, now)
+        assertTrue(fleet[mac(1)]!!.pending)
+        // A burst ping (protocol 3.2), well within PING_DEDUP of the last one.
+        fleet.onPing(mac(1), ping(1, RED), -50, now + 200)
+        val s = fleet[mac(1)]!!
+        assertFalse(s.pending)
+        assertEquals(RED, s.color)
+        assertEquals(1, s.pings.size)
+    }
+
+    @Test
+    fun occasionalLostPingsAreTolerated() {
+        // Three pings of ten are lost, two of them in a row.
+        val t0 = now
+        for (k in 0 until 30) {
+            if (k % 10 !in setOf(3, 4, 7)) fleet.onPing(mac(1), ping(1), -50, t0 + k * Timing.PING_PERIOD)
+            for (t in 0 until Timing.PING_PERIOD step Timing.TICK) {
+                fleet.tick(t0 + k * Timing.PING_PERIOD + t, LEGACY, 4)
+                assertEquals("at +${k}s", Link.RESPONSIVE, fleet[mac(1)]!!.link)
+            }
+        }
     }
 
     @Test
@@ -379,5 +405,37 @@ class FleetTest {
                 assertEquals("stick ${s.mac} would get a color it does not want", s.desired, last.color)
             }
         }
+    }
+
+    @Test
+    fun locateShowsAnotherColorAndPutsTheOldOneBack() {
+        fleet.onPing(mac(1), ping(42, RED), -50, now)
+        fleet.setColor(mac(1), RED, now)
+        fleet.locate(mac(1), now)
+        val lit = fleet[mac(1)]!!.desired!!
+        assertTrue(lit != RED)
+        assertEquals(listOf(SetColorRecord(42, lit)), fleet.replan(LEGACY, 4).colorRecords())
+
+        // A second press while held keeps the color to go back to.
+        fleet.locate(mac(1), now)
+        fleet.endLocate(mac(1), now)
+        assertEquals(RED, fleet[mac(1)]!!.desired)
+    }
+
+    @Test
+    fun locateLeavesAnUnmanagedStickOnItsColor() {
+        fleet.onPing(mac(1), ping(42, GREEN), -50, now)
+        fleet.locate(mac(1), now)
+        fleet.endLocate(mac(1), now)
+        assertEquals(GREEN, fleet[mac(1)]!!.desired)
+    }
+
+    @Test
+    fun commandDuringLocateWins() {
+        fleet.onPing(mac(1), ping(42, RED), -50, now)
+        fleet.locate(mac(1), now)
+        fleet.setColor(mac(1), BLUE, now)
+        fleet.endLocate(mac(1), now)
+        assertEquals(BLUE, fleet[mac(1)]!!.desired)
     }
 }

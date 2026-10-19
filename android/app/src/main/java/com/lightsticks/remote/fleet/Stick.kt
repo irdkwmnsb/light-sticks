@@ -6,10 +6,10 @@ import com.lightsticks.remote.lsbp.Rgb
 /** Constants of docs/implementation_v1.md, 1.7. Times in milliseconds. */
 object Timing {
     const val PING_PERIOD = 1_000L
-    const val LAG_SILENCE = 2_500L
+    const val LAG_SILENCE = 3_500L
     const val BAIL_SILENCE = 10_000L
     const val LOSS_WINDOW = 10_000L
-    const val LOSS_MIN_PINGS = 7
+    const val LOSS_MIN_PINGS = 5
     const val LAG_AIRINGS = 3
     const val RECOVER_PINGS = 3
     const val TICK = 300L
@@ -19,7 +19,11 @@ object Timing {
     /** A ping no later than this after the previous one is on time. */
     const val ON_TIME = PING_PERIOD * 3 / 2
 
-    /** Reports closer than this to the previous one are the same advertising event. */
+    /**
+     * Reports closer than this to the previous one count as one ping: the
+     * same advertising event, or the fast pings after a change (protocol
+     * 3.2). They still update the state, but do not pad the loss window.
+     */
     const val PING_DEDUP = PING_PERIOD / 2
 }
 

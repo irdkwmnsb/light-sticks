@@ -1,6 +1,7 @@
 package com.lightsticks.remote.ui
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -18,6 +19,9 @@ import com.lightsticks.remote.lsbp.Mac
 import com.lightsticks.remote.lsbp.Model
 import com.lightsticks.remote.lsbp.Rgb
 import com.lightsticks.remote.preset.Preset
+import com.lightsticks.remote.settings.AppSettings
+import com.lightsticks.remote.settings.Language
+import com.lightsticks.remote.settings.ThemeMode
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,11 +57,11 @@ class ScreenshotTest {
 
     private val fleet = FleetState(
         sticks = listOf(
-            stick(1, 3, Rgb(255, 0, 0)) { copy(label = "Сцена левая", desired = Rgb(255, 0, 0)) },
+            stick(1, 3, Rgb(255, 0, 0)) { copy(label = "Stage left", desired = Rgb(255, 0, 0)) },
             stick(2, 7, Rgb(255, 0, 0)) { copy(desired = Rgb(0, 0, 255), pendingSince = now - 300) },
             stick(3, 12, Rgb(0, 255, 0), Link(LinkStatus.LAGGING, LagReason.LOSING_PINGS)),
             stick(4, 12, Rgb(0, 0, 0)) { copy(conflict = true) },
-            stick(5, 31, Rgb(255, 180, 107)) { copy(label = "Бар") },
+            stick(5, 31, Rgb(255, 180, 107)) { copy(label = "Bar") },
             stick(6, 40, Rgb(0, 0, 0), Link.BAILED) { copy(lastSeen = now - 42_000) },
             stick(7, 52, Rgb(140, 0, 255)),
             stick(8, 77, Rgb(0, 160, 255)),
@@ -68,36 +72,43 @@ class ScreenshotTest {
 
     private val selection = Selection(macs = setOf(fleet.sticks[0].mac, fleet.sticks[4].mac))
 
-    private val actions = RemoteActions({}, {}, {}, { _, _ -> }, {}, {})
+    private val actions = RemoteActions({}, {}, {}, { _, _ -> }, {}, {}, { _, _ -> })
 
     private val presets = listOf(
-        Preset.capture(1, "Открытие", fleet.sticks),
-        Preset(2, "Всё тёплое", fleet.sticks.associate { it.mac to Rgb(255, 180, 107) }),
-        Preset(3, "Радуга на весь зал, длинное имя, которое не влезет", (0 until 14).associate {
+        Preset.capture(1, "Opening", fleet.sticks),
+        Preset(2, "All warm", fleet.sticks.associate { it.mac to Rgb(255, 180, 107) }),
+        Preset(3, "Rainbow across the whole hall, a long name that will not fit", (0 until 14).associate {
             Mac(0x24_0A_C4_00_01_00L + it) to Rgb((it * 18) % 256, (255 - it * 18) % 256, (it * 60) % 256)
         }),
     )
 
     private val presetActions = PresetActions({}, {}, { _, _ -> }, {})
 
+    private val settingsActions = SettingsActions({}, {}, {})
+
     private fun render(
         name: String,
         mode: PaletteMode,
         selection: Selection = this.selection,
         tab: TopTab = TopTab.STICKS,
+        settings: AppSettings = AppSettings(),
     ) {
         compose.setContent {
-            LightSticksTheme {
-                RemoteContent(
-                    fleet,
-                    selection,
-                    PaletteState(PaletteColor(hue = 28f, sat = 0.58f, value = 0.8f), mode, kelvin = 2_700),
-                    locationOff = false,
-                    actions = actions,
-                    presets = presets,
-                    presetActions = presetActions,
-                    initialTab = tab,
-                )
+            Localized(settings.language) {
+                LightSticksTheme(settings.theme, settings.dynamicColor) {
+                    RemoteContent(
+                        fleet,
+                        selection,
+                        PaletteState(PaletteColor(hue = 28f, sat = 0.58f, value = 0.8f), mode, kelvin = 2_700),
+                        locationOff = false,
+                        actions = actions,
+                        presets = presets,
+                        presetActions = presetActions,
+                        settings = settings,
+                        settingsActions = settingsActions,
+                        initialTab = tab,
+                    )
+                }
             }
         }
         compose.onRoot().captureRoboImage("build/screenshots/$name.png")
@@ -120,6 +131,20 @@ class ScreenshotTest {
 
     @Test
     fun presetList() = render("7_preset_list", PaletteMode.PRESETS, tab = TopTab.PRESETS)
+
+    @Test
+    fun settings() = render("8_settings", PaletteMode.PRESETS, tab = TopTab.SETTINGS)
+
+    @Test
+    fun dark() = render("9_dark", PaletteMode.CCT, settings = AppSettings(theme = ThemeMode.DARK))
+
+    /** Picked in the app over an English system. */
+    @Test
+    fun russian() {
+        render("10_russian", PaletteMode.PRESETS, settings = AppSettings(language = Language.RU))
+        compose.onNodeWithText("Палки").assertExists()
+        compose.onNodeWithText("Яркость").assertExists()
+    }
 
     @Test
     @Config(qualifiers = "+land")

@@ -162,10 +162,10 @@ Stick {
 | константа        | значение |
 |------------------|----------|
 | `PING_PERIOD`    | 1 с      |
-| `LAG_SILENCE`    | 2.5 с    |
+| `LAG_SILENCE`    | 3.5 с    |
 | `BAIL_SILENCE`   | 10 с     |
 | `LOSS_WINDOW`    | 10 с     |
-| `LOSS_MIN_PINGS` | 7        |
+| `LOSS_MIN_PINGS` | 5        |
 | `LAG_AIRINGS`    | 3        |
 | `RECOVER_PINGS`  | 3        |
 | `TICK`           | 300 мс   |

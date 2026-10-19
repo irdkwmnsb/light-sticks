@@ -1,5 +1,6 @@
 package com.lightsticks.remote.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -38,8 +39,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.lightsticks.remote.R
 import com.lightsticks.remote.fleet.Stick
 import com.lightsticks.remote.lsbp.Rgb
 import com.lightsticks.remote.preset.Preset
@@ -47,9 +51,10 @@ import com.lightsticks.remote.preset.Preset
 /** Color dots shown per preset; the rest is a "+N". */
 private const val MAX_SWATCHES = 10
 
-enum class TopTab(val title: String) {
-    STICKS("Палки"),
-    PRESETS("Пресеты"),
+enum class TopTab(@StringRes val title: Int) {
+    STICKS(R.string.tab_sticks),
+    PRESETS(R.string.tab_presets),
+    SETTINGS(R.string.tab_settings),
 }
 
 class PresetActions(
@@ -59,30 +64,32 @@ class PresetActions(
     val delete: (id: Long) -> Unit,
 )
 
-/** The top half of the remote: the sticks or the presets. */
+/** The top half of the remote: the sticks, the presets or the settings. */
 @Composable
 fun TopPane(
     initialTab: TopTab,
     sticks: @Composable (Modifier) -> Unit,
     presets: @Composable (Modifier) -> Unit,
+    settings: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     Column(modifier) {
         PrimaryTabRow(selectedTabIndex = tab.ordinal) {
             for (t in TopTab.entries) {
-                Tab(selected = t == tab, onClick = { tab = t }, text = { Text(t.title, maxLines = 1) })
+                Tab(selected = t == tab, onClick = { tab = t }, text = { Text(stringResource(t.title), maxLines = 1) })
             }
         }
         val content = Modifier.weight(1f)
         when (tab) {
             TopTab.STICKS -> sticks(content)
             TopTab.PRESETS -> presets(content)
+            TopTab.SETTINGS -> settings(content)
         }
     }
 }
 
-/** "Сохранить" captures every stick's color; each preset is recalled by its button, long press edits it. */
+/** "Save" captures every stick's color; each preset is recalled by its button, long press edits it. */
 @Composable
 fun PresetPane(presets: List<Preset>, sticks: List<Stick>, actions: PresetActions, modifier: Modifier = Modifier) {
     var editing by remember { mutableStateOf<Long?>(null) }
@@ -100,19 +107,18 @@ fun PresetPane(presets: List<Preset>, sticks: List<Stick>, actions: PresetAction
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                if (sticks.isEmpty()) "Палок нет — сохранять нечего" else "Запомнит, какой цвет у каждой палки",
+                stringResource(if (sticks.isEmpty()) R.string.presets_nothing_to_save else R.string.presets_hint),
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Button(onClick = actions.save, enabled = sticks.isNotEmpty()) { Text("Сохранить") }
+            Button(onClick = actions.save, enabled = sticks.isNotEmpty()) { Text(stringResource(R.string.action_save)) }
         }
         LazyColumn(state = list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
             if (presets.isEmpty()) {
                 item {
                     Text(
-                        "Пресетов пока нет. «Сохранить» запомнит, какой цвет у какой палки. " +
-                            "Долгое нажатие на пресет — переименовать или удалить.",
+                        stringResource(R.string.presets_empty),
                         Modifier.padding(vertical = 24.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -167,12 +173,15 @@ private fun PresetRow(preset: Preset, missing: Int, onRecall: () -> Unit, onEdit
                 Swatches(preset.swatches)
                 val n = preset.colors.size
                 Text(
-                    listOfNotNull("$n ${sticksNoun(n)}", "$missing нет в списке".takeIf { missing > 0 }).joinToString(" · "),
+                    listOfNotNull(
+                        pluralStringResource(R.plurals.preset_sticks, n, n),
+                        stringResource(R.string.preset_missing, missing).takeIf { missing > 0 },
+                    ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            FilledTonalButton(onClick = onRecall, modifier = Modifier.padding(start = 12.dp)) { Text("Применить") }
+            FilledTonalButton(onClick = onRecall, modifier = Modifier.padding(start = 12.dp)) { Text(stringResource(R.string.preset_apply)) }
         }
         HorizontalDivider()
     }
@@ -201,16 +210,24 @@ private fun Swatches(colors: List<Rgb>) {
     }
 }
 
+/** The slots run in the dialog's own window: each one re-applies the app's language. */
 @Composable
-private fun PresetDialog(preset: Preset, onRename: (String) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
+internal fun PresetDialog(preset: Preset, onRename: (String) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
     var name by remember(preset.id) { mutableStateOf(preset.name) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Пресет") },
+        title = { Relocalized { Text(stringResource(R.string.preset_dialog_title)) } },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Swatches(preset.swatches)
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Имя") }, singleLine = true)
+            Relocalized {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Swatches(preset.swatches)
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text(stringResource(R.string.field_name)) },
+                        singleLine = true,
+                    )
+                }
             }
         },
         confirmButton = {
@@ -220,27 +237,21 @@ private fun PresetDialog(preset: Preset, onRename: (String) -> Unit, onDelete: (
                     onDismiss()
                 },
                 enabled = name.isNotBlank() && name.trim() != preset.name,
-            ) { Text("Сохранить") }
+            ) { Relocalized { Text(stringResource(R.string.action_save)) } }
         },
         dismissButton = {
-            Row {
-                TextButton(
-                    onClick = {
-                        onDelete()
-                        onDismiss()
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Удалить") }
-                TextButton(onClick = onDismiss) { Text("Отмена") }
+            Relocalized {
+                Row {
+                    TextButton(
+                        onClick = {
+                            onDelete()
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text(stringResource(R.string.action_delete)) }
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+                }
             }
         },
     )
-}
-
-/** Nominative after a number: 1 палка, 2 палки, 5 палок, 21 палка. */
-fun sticksNoun(n: Int): String = when {
-    n % 100 in 11..14 -> "палок"
-    n % 10 == 1 -> "палка"
-    n % 10 in 2..4 -> "палки"
-    else -> "палок"
 }

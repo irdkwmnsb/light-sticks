@@ -46,11 +46,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.lightsticks.remote.PaletteMode
 import com.lightsticks.remote.PaletteState
+import com.lightsticks.remote.R
 import com.lightsticks.remote.Selection
 import com.lightsticks.remote.color.KELVIN_MAX
 import com.lightsticks.remote.color.KELVIN_MIN
@@ -86,8 +88,8 @@ val PRESETS = listOf(
 private val CCT_MARKS = listOf(1_800, 2_700, 4_000, 5_000, 6_500)
 
 /**
- * Bottom half of the screen. Every change goes to the selected sticks
- * after a short debounce (see RemoteViewModel); the brightness slider is
+ * Bottom half of the screen. Every change goes to the selected sticks,
+ * throttled (see RemoteViewModel); the brightness slider is
  * always there, the tabs pick hue and saturation.
  */
 @Composable
@@ -119,9 +121,9 @@ fun CommandPalette(
             )
             Text(
                 when {
-                    selection.all -> "→ все палки"
-                    selectedCount > 0 -> "→ выбрано: $selectedCount"
-                    else -> "выберите палки сверху"
+                    selection.all -> stringResource(R.string.target_all)
+                    selectedCount > 0 -> stringResource(R.string.target_selected, selectedCount)
+                    else -> stringResource(R.string.target_none)
                 },
                 Modifier
                     .weight(1f)
@@ -136,7 +138,7 @@ fun CommandPalette(
                 Tab(
                     selected = mode == palette.mode,
                     onClick = { onMode(mode) },
-                    text = { Text(mode.title, maxLines = 1) },
+                    text = { Text(stringResource(mode.title), maxLines = 1) },
                 )
             }
         }
@@ -160,7 +162,7 @@ fun CommandPalette(
 @Composable
 private fun BrightnessRow(color: PaletteColor, onChange: (PaletteColor) -> Unit) {
     Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Яркость", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.brightness), style = MaterialTheme.typography.labelLarge)
         Slider(
             value = brightnessToSlider(color.value),
             onValueChange = { onChange(color.withValue(sliderToBrightness(it))) },
@@ -173,7 +175,7 @@ private fun BrightnessRow(color: PaletteColor, onChange: (PaletteColor) -> Unit)
             Modifier.width(40.dp),
             style = MaterialTheme.typography.bodySmall,
         )
-        TextButton(onClick = { onChange(color.withValue(0f)) }) { Text("Выкл") }
+        TextButton(onClick = { onChange(color.withValue(0f)) }) { Text(stringResource(R.string.brightness_off)) }
     }
 }
 
@@ -214,7 +216,7 @@ private fun Cct(color: PaletteColor, kelvin: Int, onChange: (PaletteColor, Int) 
         Brush.horizontalGradient((KELVIN_MIN..KELVIN_MAX step 500).map { kelvinToRgb(it).toColor() })
     }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("$kelvin K", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.kelvin, kelvin), style = MaterialTheme.typography.titleMedium)
         Box(
             Modifier
                 .fillMaxWidth()
@@ -228,7 +230,7 @@ private fun Cct(color: PaletteColor, kelvin: Int, onChange: (PaletteColor, Int) 
             valueRange = KELVIN_MIN.toFloat()..KELVIN_MAX.toFloat(),
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (k in CCT_MARKS) SuggestionChip(onClick = { pick(k) }, label = { Text("$k K") })
+            for (k in CCT_MARKS) SuggestionChip(onClick = { pick(k) }, label = { Text(stringResource(R.string.kelvin, k)) })
         }
     }
 }

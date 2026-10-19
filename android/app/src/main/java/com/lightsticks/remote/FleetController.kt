@@ -51,7 +51,19 @@ sealed interface RadioState {
     data object BluetoothOff : RadioState
     data object Starting : RadioState
     data class Running(val extended: Boolean, val slots: Int, val advDataMax: Int) : RadioState
-    data class Failed(val reason: String) : RadioState
+    data class Failed(val failure: RadioFailure, val detail: String? = null) : RadioState
+}
+
+/** Why the radio is not running; the UI words it. */
+enum class RadioFailure {
+    NO_BLE,
+    SCANNER_UNAVAILABLE,
+
+    /** `detail` is the scan error code. */
+    SCAN_FAILED,
+
+    /** `detail` is the exception message. */
+    ERROR,
 }
 
 data class FleetState(
@@ -84,7 +96,7 @@ class FleetController(private val context: Context) {
                 // A stick deaf to extended: go legacy right away (protocol, 7.4).
                 if (advertiserExtended && Capability.EXT_ADV_RX !in capabilitiesOf(ping.model)) replan.trySend(Unit)
             },
-            onFailed = { code -> fail("Сканирование не запустилось (код $code)") },
+            onFailed = { code -> fail(RadioFailure.SCAN_FAILED, code.toString()) },
         )
     }
 
@@ -159,6 +171,9 @@ class FleetController(private val context: Context) {
 
     fun release(mac: Mac) = command { fleet.release(mac, it) }
 
+    /** While held: the stick shows a random color; then its own one comes back. */
+    fun locate(mac: Mac, on: Boolean) = command { if (on) fleet.locate(mac, it) else fleet.endLocate(mac, it) }
+
     fun setId(mac: Mac, id: Int): Boolean {
         var ok = false
         command { ok = fleet.setId(mac, id, it) }
@@ -205,14 +220,14 @@ class FleetController(private val context: Context) {
         val advertiser = advertiser
         val scanner = scanner
         if (advertiser == null || scanner == null) {
-            setRadio(RadioState.Failed("Нет Bluetooth LE"))
+            setRadio(RadioState.Failed(RadioFailure.NO_BLE))
             return
         }
         setRadio(RadioState.Starting)
         radioJob = scope.launch {
             try {
                 if (!scanner.start()) {
-                    fail("Сканер недоступен")
+                    fail(RadioFailure.SCANNER_UNAVAILABLE)
                     return@launch
                 }
                 val caps = fleet.airCaps(SystemClock.elapsedRealtime())
@@ -227,7 +242,7 @@ class FleetController(private val context: Context) {
                 // SecurityException when a permission is revoked, or the
                 // stack throwing while Bluetooth goes down.
                 Log.e(TAG, "radio failed", e)
-                fail("Ошибка радио: ${e.message ?: e.javaClass.simpleName}")
+                fail(RadioFailure.ERROR, e.message ?: e.javaClass.simpleName)
             }
         }
     }
@@ -305,8 +320,8 @@ class FleetController(private val context: Context) {
         setRadio(RadioState.Running(a.extended, a.slotCount, a.mode.advDataMax))
     }
 
-    private fun fail(reason: String) {
-        stopRadio(RadioState.Failed(reason))
+    private fun fail(failure: RadioFailure, detail: String? = null) {
+        stopRadio(RadioState.Failed(failure, detail))
     }
 
     private fun setRadio(radio: RadioState) {

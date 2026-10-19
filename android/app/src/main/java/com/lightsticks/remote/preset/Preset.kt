@@ -34,10 +34,10 @@ data class Preset(val id: Long, val name: String, val colors: Map<Mac, Rgb>) {
     }
 }
 
-/** Name for a new preset: "Пресет N" with the first N not taken. */
-fun nextPresetName(presets: Collection<Preset>): String {
+/** Name for a new preset: [name] of the first N not taken, like "Preset N". */
+fun nextPresetName(presets: Collection<Preset>, name: (Int) -> String): String {
     val names = presets.mapTo(HashSet()) { it.name }
-    return generateSequence(1) { it + 1 }.map { "Пресет $it" }.first { it !in names }
+    return generateSequence(1) { it + 1 }.map(name).first { it !in names }
 }
 
 object PresetCodec {

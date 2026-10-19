@@ -1,4 +1,112 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Light Sticks</string>
+    <string name="app_name" translatable="false">Light Sticks</string>
+
+    <!-- Common actions -->
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_turn_on">Turn on</string>
+    <string name="field_name">Name</string>
+
+    <!-- Permission -->
+    <string name="permission_title">Bluetooth access needed</string>
+    <string name="permission_text">The remote listens to stick pings and broadcasts commands to them over Bluetooth LE.</string>
+    <string name="permission_grant">Allow</string>
+
+    <!-- Top tabs -->
+    <string name="tab_sticks">Sticks</string>
+    <string name="tab_presets">Presets</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Sticks -->
+    <string name="sticks_empty">No sticks in sight yet. Turn the sticks on near the phone: each shows up with its first ping.</string>
+    <string name="all_sticks">All sticks</string>
+    <string name="all_sticks_hint">including new ones found later</string>
+    <string name="summary">Total %1$d · online %2$d · lagging %3$d · lost %4$d · pending %5$d</string>
+    <string name="stick_title">Stick %1$d</string>
+    <string name="stick_id">ID %1$d</string>
+    <string name="stick_id_conflict">ID conflict</string>
+    <string name="locate">Find</string>
+    <string name="battery_unknown" translatable="false">—</string>
+    <string name="battery_percent" translatable="false">%1$d%%</string>
+
+    <string name="model_meter">meter</string>
+    <string name="model_half">half</string>
+    <string name="model_other">model %1$d</string>
+
+    <string name="status_online">online</string>
+    <string name="status_not_applying">not applying the command</string>
+    <string name="status_losing_pings">losing pings</string>
+    <string name="status_never_seen">not seen since launch</string>
+    <string name="status_lost">lost %1$d s ago</string>
+
+    <string name="delivery_id">changing ID</string>
+    <string name="delivery_queued">waiting for online</string>
+    <string name="delivery_sending">sending</string>
+
+    <!-- Banners -->
+    <string name="radio_bluetooth_off">Bluetooth is off</string>
+    <string name="radio_no_advertising">Broadcasting unavailable: commands do not go out, only listening for pings</string>
+    <string name="radio_no_ble">No Bluetooth LE</string>
+    <string name="radio_scanner_unavailable">Scanner unavailable</string>
+    <string name="radio_scan_failed">Scanning did not start (code %1$s)</string>
+    <string name="radio_error">Radio error: %1$s</string>
+    <string name="location_off">Location is off: on this Android version the sticks are not visible without it.</string>
+    <plurals name="conflict_banner">
+        <item quantity="one">%1$d stick shares an ID: it cannot be colored on its own.</item>
+        <item quantity="other">%1$d sticks share IDs: they cannot be colored one by one.</item>
+    </plurals>
+    <string name="conflict_resolve">Fix</string>
+
+    <!-- Stick sheet -->
+    <string name="stick_info">ID %1$d · %2$s · firmware %3$d</string>
+    <string name="stick_battery">battery %1$s</string>
+    <string name="stick_rssi" translatable="false">%1$d dBm</string>
+    <string name="stick_conflict_detail">Another stick pings with the same ID %1$d: until the IDs are separated, they cannot be colored one by one.</string>
+    <string name="stick_release">Stop controlling color</string>
+    <string name="stick_remove">Remove from roster</string>
+    <string name="stick_new_id">New ID</string>
+    <string name="stick_free_id">Free one</string>
+    <string name="stick_assign_id">Assign ID</string>
+    <string name="stick_id_range">ID from 1 to 65534</string>
+    <string name="stick_id_taken">ID %1$d is taken</string>
+
+    <!-- Presets -->
+    <string name="presets_nothing_to_save">No sticks, nothing to save</string>
+    <string name="presets_hint">Remembers the color of every stick</string>
+    <string name="presets_empty">No presets yet. “Save” remembers which stick has which color. Long press a preset to rename or delete it.</string>
+    <plurals name="preset_sticks">
+        <item quantity="one">%1$d stick</item>
+        <item quantity="other">%1$d sticks</item>
+    </plurals>
+    <string name="preset_missing">%1$d not in the list</string>
+    <string name="preset_apply">Apply</string>
+    <string name="preset_dialog_title">Preset</string>
+    <string name="preset_default_name">Preset %1$d</string>
+
+    <!-- Command palette -->
+    <string name="palette_colors">Colors</string>
+    <string name="palette_cct" translatable="false">CCT</string>
+    <string name="palette_wheel">Wheel</string>
+    <string name="palette_rgb" translatable="false">RGB</string>
+    <string name="palette_hsv" translatable="false">HSV</string>
+    <string name="target_all">→ all sticks</string>
+    <string name="target_selected">→ selected: %1$d</string>
+    <string name="target_none">select sticks above</string>
+    <string name="brightness">Brightness</string>
+    <string name="brightness_off">Off</string>
+    <string name="kelvin" translatable="false">%1$d K</string>
+
+    <!-- Settings -->
+    <string name="settings_language">Language</string>
+    <string name="settings_language_system">System</string>
+    <string name="settings_language_en" translatable="false">English</string>
+    <string name="settings_language_ru" translatable="false">Русский</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_dynamic_color">Dynamic color</string>
+    <string name="settings_dynamic_color_hint">Colors from the wallpaper</string>
 </resources>
