@@ -19,20 +19,23 @@ use esp32_nimble::{BLEDevice, BLEError};
 use esp_idf_svc::sys;
 use lsbp::{Mac, Message, Ping, COMPANY_ID, PING_MESSAGE_LEN};
 
-use crate::config::{PING_INTERVAL_MS, SCAN_INTERVAL_MS};
+use crate::config::{PING_BURST_INTERVAL_MS, PING_INTERVAL_MS, SCAN_INTERVAL_MS};
 
 /// Commands copied out of the NimBLE host task for the main loop.
 static COMMANDS: OnceLock<SyncSender<Vec<u8>>> = OnceLock::new();
 static SCANNING: AtomicBool = AtomicBool::new(false);
 
-/// Advertising interval in 0.625 ms units.
+/// Advertising intervals in 0.625 ms units.
 const PING_ITVL: u32 = PING_INTERVAL_MS * 1000 / 625;
+const PING_BURST_ITVL: u32 = PING_BURST_INTERVAL_MS * 1000 / 625;
 /// Scan interval and window in 0.625 ms units.
 const SCAN_ITVL: u16 = (SCAN_INTERVAL_MS * 1000 / 625) as u16;
 
 pub struct Radio {
     device: &'static mut BLEDevice,
     advertising: bool,
+    /// The running advertising uses [PING_BURST_ITVL].
+    fast: bool,
 }
 
 impl Radio {
@@ -46,6 +49,7 @@ impl Radio {
         let mut radio = Self {
             device,
             advertising: false,
+            fast: false,
         };
         radio.keep_scanning()?;
         Ok(radio)
@@ -68,10 +72,10 @@ impl Radio {
     }
 
     /// Advertises `ping` from now on: legacy, non-connectable, from the
-    /// public address (3.2). The first event with the new data follows
-    /// right away.
+    /// public address (3.2), with the burst interval if `fast`. The first
+    /// event with the new data follows right away.
     #[cfg(esp_idf_bt_nimble_ext_adv)]
-    pub fn set_ping(&mut self, ping: &Ping) -> Result<(), BLEError> {
+    pub fn set_ping(&mut self, ping: &Ping, fast: bool) -> Result<(), BLEError> {
         use esp32_nimble::enums::{PrimPhy, SecPhy};
         use esp32_nimble::BLEExtAdvertisement;
 
@@ -81,8 +85,9 @@ impl Radio {
         adv.legacy_advertising(true);
         adv.connectable(false);
         adv.scannable(false);
-        adv.min_interval(PING_ITVL);
-        adv.max_interval(PING_ITVL);
+        let itvl = if fast { PING_BURST_ITVL } else { PING_ITVL };
+        adv.min_interval(itvl);
+        adv.max_interval(itvl);
         adv.manufacturer_data(&manufacturer_data(ping));
 
         let mut advertising = self.device.get_advertising().lock();
@@ -94,13 +99,16 @@ impl Radio {
         advertising.set_instance_data(PING_INSTANCE, &mut adv)?;
         advertising.start(PING_INSTANCE)?;
         self.advertising = true;
+        self.fast = fast;
         Ok(())
     }
 
     /// Advertises `ping` from now on: legacy, non-connectable, from the
-    /// public address (3.2). New data goes out with the next event.
+    /// public address (3.2), with the burst interval if `fast`. New data
+    /// goes out with the next event; a change of interval restarts the
+    /// advertising, and the first event follows right away.
     #[cfg(not(esp_idf_bt_nimble_ext_adv))]
-    pub fn set_ping(&mut self, ping: &Ping) -> Result<(), BLEError> {
+    pub fn set_ping(&mut self, ping: &Ping, fast: bool) -> Result<(), BLEError> {
         use esp32_nimble::enums::ConnMode;
 
         let mfg = manufacturer_data(ping);
@@ -112,14 +120,20 @@ impl Radio {
         let mut advertising = self.device.get_advertising().lock();
         // Legacy advertising data may change while advertising.
         advertising.set_raw_data(&data)?;
+        if self.advertising && self.fast != fast {
+            advertising.stop()?;
+            self.advertising = false;
+        }
         if !self.advertising {
+            let itvl = (if fast { PING_BURST_ITVL } else { PING_ITVL }) as u16;
             advertising
                 .advertisement_type(ConnMode::Non)
                 .scan_response(false)
-                .min_interval(PING_ITVL as u16)
-                .max_interval(PING_ITVL as u16);
+                .min_interval(itvl)
+                .max_interval(itvl);
             advertising.start()?;
             self.advertising = true;
+            self.fast = fast;
         }
         Ok(())
     }

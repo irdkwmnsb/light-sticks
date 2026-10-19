@@ -16,12 +16,14 @@ use lsbp::stick::{random_id, IdPersistence, Stick};
 use lsbp::{is_assignable_id, Rgb, BATTERY_UNKNOWN};
 
 use crate::config::{
-    FADE_FRAME_MS, FADE_MS, FW_VERSION, ID_WRITE_QUIET_MS, LED_REFRESH_MS, MODEL, POWER_BUDGET,
+    FADE_FRAME_MS, FADE_MS, FW_VERSION, ID_WRITE_QUIET_MS, LED_REFRESH_MS, MODEL, PING_BURST_MS,
+    POWER_BUDGET,
 };
 
 const COMMAND_QUEUE: usize = 32;
 const LOOP_TICK: Duration = Duration::from_millis(100);
 const FADE_FRAME: Duration = Duration::from_millis(FADE_FRAME_MS);
+const PING_BURST: Duration = Duration::from_millis(PING_BURST_MS);
 
 fn main() -> anyhow::Result<()> {
     esp_idf_svc::sys::link_patches();
@@ -52,7 +54,7 @@ fn main() -> anyhow::Result<()> {
 
     // 6.2.3: ping.
     let mut stick = Stick::new(radio.mac()?, id);
-    radio.set_ping(&ping(&stick))?;
+    radio.set_ping(&ping(&stick), false)?;
     info!("stick {} ID {:#06x} model {MODEL} fw {FW_VERSION}", format_mac(&stick.mac), stick.id);
 
     let boot = Instant::now();
@@ -64,6 +66,8 @@ fn main() -> anyhow::Result<()> {
     let mut fade: Option<Fade> = None;
     let mut painted = Instant::now();
     let mut ping_stale = false;
+    // While set, the ping goes at the burst interval until this moment (3.2).
+    let mut burst_until: Option<Instant> = None;
 
     loop {
         let tick = if fade.is_some() { FADE_FRAME } else { LOOP_TICK };
@@ -91,10 +95,16 @@ fn main() -> anyhow::Result<()> {
             Err(RecvTimeoutError::Disconnected) => anyhow::bail!("command queue closed"),
         }
 
-        // 6.4: the ping follows the state before the next advertising event.
-        if ping_stale {
-            match radio.set_ping(&ping(&stick)) {
-                Ok(()) => ping_stale = false,
+        // 6.4: the ping follows the state before the next advertising event,
+        // and goes fast for a while after a change (3.2).
+        let burst_over = burst_until.is_some_and(|t| Instant::now() >= t);
+        if ping_stale || burst_over {
+            let fast = ping_stale;
+            match radio.set_ping(&ping(&stick), fast) {
+                Ok(()) => {
+                    ping_stale = false;
+                    burst_until = fast.then(|| Instant::now() + PING_BURST);
+                }
                 Err(e) => error!("updating ping: {e:?}"),
             }
         }

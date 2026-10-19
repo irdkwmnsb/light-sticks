@@ -75,6 +75,15 @@ pub const POWER_BUDGET: PowerBudget = PowerBudget {
 /// Ping advertising interval (3.2), in ms.
 pub const PING_INTERVAL_MS: u32 = 1000;
 
+/// Ping interval right after a change of ID or color (3.2), in ms: the
+/// remote sees the confirmation sooner, and one lost ping costs 200 ms
+/// instead of a second.
+pub const PING_BURST_INTERVAL_MS: u32 = 200;
+
+/// How long the fast pings last after the last change, in ms. The loop
+/// tick comes on top; 3.2 allows 1000 ms in all.
+pub const PING_BURST_MS: u64 = 800;
+
 /// Scan interval = scan window: listen all the time (3.1).
 pub const SCAN_INTERVAL_MS: u32 = 100;
 
